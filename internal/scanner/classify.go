@@ -106,6 +106,10 @@ var (
 	// "101 Dalmatians"), which never start with "0"; a separator and some text
 	// must follow so a bare "01" is left alone.
 	overall_episode_re = regexp.MustCompile(`^\s*0(\d{1,3})[\s._-]+\S`)
+	// anime_absolute_re matches absolute episode numbers common in anime
+	// releases, e.g. "OP-465", "One Piece - 465", "[Group] Show - 465".
+	// Must be careful not to match years or resolution numbers.
+	anime_absolute_re = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:op|ed|ep|episode)[\s._-]*(\d{1,4})\b|[\s._\-\[\(]\-[\s._-]*(\d{1,3})[\s._\-\]\)]`)
 	// numbered_folder_re matches a folder named after an episode by its bare
 	// number, as collections that give every episode its own folder do
 	// ("47 Závan minulosti"). Unlike a file name, a folder carries no release
@@ -159,19 +163,53 @@ func parse_episode_base(base string) (*Episode_hint, bool) {
 		episode, _ = strconv.Atoi(base[m[4]:m[5]])
 		break
 	}
-	if match == nil {
-		return nil, false
+	if match != nil {
+		hint := &Episode_hint{Season: season, Episode: episode, Is_special: season == 0}
+		show := strings.TrimSpace(base[0:match[0]])
+		show = strings.Trim(show, " _.-[]{}()")
+		show = clean_separators(show)
+		hint.Show_name = show
+
+		if special_word_re.MatchString(base) && season != 0 {
+			hint.Is_special = true
+		}
+		return hint, true
 	}
 
-	hint := &Episode_hint{Season: season, Episode: episode, Is_special: season == 0}
-	show := strings.TrimSpace(base[0:match[0]])
+	if hint, ok := parse_anime_absolute_episode(base); ok {
+		return hint, true
+	}
+	return nil, false
+}
+
+func parse_anime_absolute_episode(base string) (*Episode_hint, bool) {
+	m := anime_absolute_re.FindStringSubmatchIndex(base)
+	if m == nil {
+		return nil, false
+	}
+	var num int
+	// First capturing group is for OP/EP prefix, second is for bare - number
+	for i := 2; i < len(m) && i+1 < len(m); i += 2 {
+		if m[i] < 0 {
+			continue
+		}
+		n, _ := strconv.Atoi(base[m[i]:m[i+1]])
+		if n > 0 {
+			num = n
+			break
+		}
+	}
+	if num == 0 {
+		return nil, false
+	}
+	hint := &Episode_hint{Season: overall_episode_season, Episode: num, Is_special: false}
+	if special_word_re.MatchString(base) {
+		hint.Is_special = true
+	}
+	show := strings.TrimSpace(base[0:m[0]])
 	show = strings.Trim(show, " _.-[]{}()")
 	show = clean_separators(show)
 	hint.Show_name = show
-
-	if special_word_re.MatchString(base) && season != 0 {
-		hint.Is_special = true
-	}
 	return hint, true
 }
 

@@ -110,8 +110,13 @@ type Input struct {
 	Alt_file_name string
 	// Alt_folder_name marks Alt_file_name as a folder name, like Folder_name.
 	Alt_folder_name bool
-	Hash            string
-	Kind            scanner.Media_type
+	// Alt2_file_name is a third reading (e.g. the episode file name itself when
+	// the folder is misspelled).
+	Alt2_file_name string
+	// Alt2_folder_name marks Alt2_file_name as a folder name.
+	Alt2_folder_name bool
+	Hash             string
+	Kind             scanner.Media_type
 }
 
 // Candidate is one possible match, kept for manual review.
@@ -315,20 +320,55 @@ func (m *Matcher) Match(ctx context.Context, input Input) *Result {
 	return result
 }
 
-// input_hints parses the one or two names an Input carries into the filename
-// hints the search layers use, in priority order. The alternate name is
-// dropped when it is empty or parses to the same title, so a name with no
-// second reading costs nothing.
+// input_hints parses the one or more names an Input carries into the filename
+// hints the search layers use, in priority order. Alternate names are
+// dropped when they are empty or parse to the same title as an earlier
+// reading, so duplicates cost nothing.
 func input_hints(input Input) []Filename_hint {
-	hints := []Filename_hint{parse_input_name(input.File_name, input.Folder_name)}
-	if input.Alt_file_name == "" {
-		return hints
+	names := []struct {
+		name   string
+		folder bool
+	}{
+		{name: input.File_name, folder: input.Folder_name},
 	}
-	alt := parse_input_name(input.Alt_file_name, input.Alt_folder_name)
-	if alt.Title == "" || alt.Title == hints[0].Title {
-		return hints
+	if input.Alt_file_name != "" {
+		names = append(names, struct {
+			name   string
+			folder bool
+		}{name: input.Alt_file_name, folder: input.Alt_folder_name})
 	}
-	return append(hints, alt)
+	if input.Alt2_file_name != "" {
+		names = append(names, struct {
+			name   string
+			folder bool
+		}{name: input.Alt2_file_name, folder: input.Alt2_folder_name})
+	}
+
+	hints := make([]Filename_hint, 0, len(names))
+	for _, n := range names {
+		if n.name == "" {
+			continue
+		}
+		alt := parse_input_name(n.name, n.folder)
+		if alt.Title == "" {
+			continue
+		}
+		dup := false
+		for _, existing := range hints {
+			if existing.Title == alt.Title {
+				dup = true
+				break
+			}
+		}
+		if dup {
+			continue
+		}
+		hints = append(hints, alt)
+	}
+	if len(hints) == 0 {
+		hints = []Filename_hint{{}}
+	}
+	return hints
 }
 
 // parse_input_name parses one name of an Input, honouring the folder flag.

@@ -310,18 +310,28 @@ func lookup_name(entry database.Catalog_entry, version database.Version) (name s
 // title the catalog recorded for the entry can disagree: a show folder may be
 // an abbreviation of the show the entry is named after, or a re-titled release
 // of it. Either reading may be the real one, so the matcher tries each in turn
-// instead of committing to the folder. A movie, and a series with no show
-// folder, still has a single name.
+// instead of committing to the folder. A directory may also be misspelled or
+// renamed entirely while the episode file itself carries the correct show
+// name, so the file name is tried as another reading for series. A movie, and
+// a series with no show folder, still has a single name.
 func lookup_names(entry database.Catalog_entry, version database.Version) []name_reading {
 	primary, from_folder := lookup_name(entry, version)
 	names := []name_reading{{name: primary, folder: from_folder}}
-	if entry.Media_type != "series" || entry.Title == "" {
+	if entry.Media_type != "series" {
 		return names
 	}
-	// The title is a second reading only when it names something the primary
-	// name does not already say.
-	if title := strings.TrimSpace(entry.Title); title != "" && title != primary {
-		names = append(names, name_reading{name: title, folder: true})
+	if entry.Title != "" {
+		// The title is a second reading only when it names something the primary
+		// name does not already say.
+		if title := strings.TrimSpace(entry.Title); title != "" && title != primary {
+			names = append(names, name_reading{name: title, folder: true})
+		}
+	}
+	// The episode file name may carry the correct show name even when the
+	// containing folder is misspelled or renamed. Try it as well when it names
+	// something different from what we've already queued.
+	if base := filepath.Base(version.File_path); base != "" && base != primary {
+		names = append(names, name_reading{name: base, folder: false})
 	}
 	return names
 }
@@ -346,6 +356,10 @@ func match_input(version database.Version, kind scanner.Media_type, names []name
 	if len(names) > 1 {
 		input.Alt_file_name = names[1].name
 		input.Alt_folder_name = names[1].folder
+	}
+	if len(names) > 2 {
+		input.Alt2_file_name = names[2].name
+		input.Alt2_folder_name = names[2].folder
 	}
 	return input
 }

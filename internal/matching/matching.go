@@ -312,13 +312,27 @@ func lookup_name(entry database.Catalog_entry, version database.Version) (name s
 // of it. Either reading may be the real one, so the matcher tries each in turn
 // instead of committing to the folder. A directory may also be misspelled or
 // renamed entirely while the episode file itself carries the correct show
-// name, so the file name is tried as another reading for series. A movie, and
-// a series with no show folder, still has a single name.
+// name, so the file name is tried as another reading for series. When the
+// episode file's show name expands the abbreviated folder name on a word
+// boundary ("Miami" → "Miami Vice"), that fuller reading goes first. A movie,
+// and a series with no show folder, still has a single name.
 func lookup_names(entry database.Catalog_entry, version database.Version) []name_reading {
 	primary, from_folder := lookup_name(entry, version)
 	names := []name_reading{{name: primary, folder: from_folder}}
 	if entry.Media_type != "series" {
 		return names
+	}
+	base := filepath.Base(version.File_path)
+	file_reading := name_reading{name: base, folder: false}
+	// A short show folder often abbreviates the show while the episode file
+	// spells it out ("Miami/" vs "Miami Vice - S01E23 - ..."). When the parsed
+	// show name from the file expands the folder's name on a word boundary,
+	// prefer the fuller reading: the short name can otherwise match an unrelated
+	// show as a suffix ("CSI: Miami") before the real title is ever searched.
+	if folder_hint := matcher.Parse_foldername(primary); folder_hint.Title != "" {
+		if base_hint := matcher.Parse_filename(base); base_hint.Is_series && expands_title(folder_hint.Title, base_hint.Title) {
+			names = []name_reading{file_reading, {name: primary, folder: from_folder}}
+		}
 	}
 	if entry.Title != "" {
 		// The title is a second reading only when it names something the primary
@@ -330,10 +344,34 @@ func lookup_names(entry database.Catalog_entry, version database.Version) []name
 	// The episode file name may carry the correct show name even when the
 	// containing folder is misspelled or renamed. Try it as well when it names
 	// something different from what we've already queued.
-	if base := filepath.Base(version.File_path); base != "" && base != primary {
-		names = append(names, name_reading{name: base, folder: false})
+	if base != "" && base != primary && !has_name_reading(names, file_reading) {
+		names = append(names, file_reading)
 	}
 	return names
+}
+
+// expands_title reports whether long starts with short followed by a word
+// boundary, i.e. long is a more specific form of short ("Miami" → "Miami Vice").
+func expands_title(short, long string) bool {
+	short = strings.ToLower(strings.TrimSpace(short))
+	long = strings.ToLower(strings.TrimSpace(long))
+	if short == "" || len(long) <= len(short)+1 {
+		return false
+	}
+	if !strings.HasPrefix(long, short) {
+		return false
+	}
+	next := long[len(short)]
+	return next == ' ' || next == ':' || next == '-'
+}
+
+func has_name_reading(names []name_reading, candidate name_reading) bool {
+	for _, n := range names {
+		if n == candidate {
+			return true
+		}
+	}
+	return false
 }
 
 // name_reading is one way to name an entry for the matcher: the string, and

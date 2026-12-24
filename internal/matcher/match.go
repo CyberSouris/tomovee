@@ -368,7 +368,29 @@ func input_hints(input Input) []Filename_hint {
 	if len(hints) == 0 {
 		hints = []Filename_hint{{}}
 	}
-	return hints
+	// A compact CamelCase name ("RedDwarf") misses the exact-key lookup of the
+	// offline IMDb index and can also miss a TMDB search. Try a space-separated
+	// reading as a fallback for every name, keeping the original readings first.
+	expanded := make([]Filename_hint, 0, len(hints)*2)
+	for _, h := range hints {
+		expanded = append(expanded, h)
+		split := split_camel_case(h.Title)
+		if split != h.Title && !has_hint_title(expanded, split) {
+			variant := h
+			variant.Title = split
+			expanded = append(expanded, variant)
+		}
+	}
+	return expanded
+}
+
+func has_hint_title(hints []Filename_hint, title string) bool {
+	for _, h := range hints {
+		if h.Title == title {
+			return true
+		}
+	}
+	return false
 }
 
 // parse_input_name parses one name of an Input, honouring the folder flag.

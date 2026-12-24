@@ -578,6 +578,131 @@ func Test_series_folder_reading_wins_when_it_matches(t *testing.T) {
 	}
 }
 
+func Test_series_episode_name_expands_short_folder(t *testing.T) {
+	// The show folder abbreviates the show ("Miami") while the episode file
+	// spells it out ("Miami Vice"). The fuller reading has to be tried first so
+	// the short folder name cannot match an unrelated show as a suffix.
+	source := new_recording_offline("Miami Vice", matcher.Offline_candidate{
+		Imdb_id: "tt0086759", Title: "Miami Vice", Year: 1984, Media_type: scanner.Series,
+	})
+	service, store := new_offline_service(t, source)
+	ctx := context.Background()
+	lib := library_id(t, store, "TV", t.TempDir())
+
+	entry_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
+		Media_type: "series", Title: "Miami",
+	})
+	if err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	episode_id, err := store.Upsert_episode(ctx, database.Episode{
+		Catalog_entry_id: entry_id, Season_number: 1, Episode_number: 23,
+	})
+	if err != nil {
+		t.Fatalf("upsert episode: %v", err)
+	}
+	if _, err := store.Save_version(ctx, database.Version{
+		Episode_id: episode_id, Library_id: lib,
+		File_path:  "Miami/Miami Vice - S01E23 - Lombard - [DVD][x265 10-bit][AAC 5.1].mkv",
+		Size_bytes: 9000,
+	}); err != nil {
+		t.Fatalf("save version: %v", err)
+	}
+
+	applied, _, err := service.Rematch_one(ctx, entry_id)
+	if err != nil {
+		t.Fatalf("rematch: %v", err)
+	}
+	if !applied {
+		t.Fatalf("rematch did not match, queries = %v", source.queries)
+	}
+	entry, err := store.Get_catalog_entry(ctx, entry_id)
+	if err != nil || entry == nil {
+		t.Fatalf("get entry: %v, %v", entry, err)
+	}
+	if entry.Imdb_id != "tt0086759" {
+		t.Errorf("entry = %+v, want tt0086759", entry)
+	}
+	if len(source.queries) != 1 || source.queries[0] != "Miami Vice" {
+		t.Errorf("queries = %v, want [\"Miami Vice\"]", source.queries)
+	}
+}
+
+// miami_tmdb stands in for a TMDB search where the short query "Miami" would
+// confidently score an unrelated show ("CSI: Miami") via its suffix boost.
+type miami_tmdb struct {
+	fake_movie_metadata
+	queries []string
+}
+
+func (f *miami_tmdb) Search_tv(_ context.Context, query string, _ int) ([]tmdb.Tv_search_result, error) {
+	f.queries = append(f.queries, query)
+	switch query {
+	case "Miami":
+		return []tmdb.Tv_search_result{{Id: 1620, Name: "CSI: Miami", First_air_date: "2002-09-23"}}, nil
+	case "Miami Vice":
+		return []tmdb.Tv_search_result{{Id: 1908, Name: "Miami Vice", First_air_date: "1984-09-16"}}, nil
+	}
+	return nil, nil
+}
+
+func (f *miami_tmdb) Tv_details(_ context.Context, id int) (*tmdb.Tv_details, error) {
+	return &tmdb.Tv_details{Id: id, Name: "Miami Vice", First_air_date: "1984-09-16"}, nil
+}
+
+func Test_series_short_folder_does_not_win_over_full_episode_name(t *testing.T) {
+	d, err := database.Open(":memory:")
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	store := database.New_store(d)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	meta := &miami_tmdb{}
+	m := matcher.New(matcher.Options{Metadata: meta, Logger: logger})
+	service := matching.New(store, m, nil, logger)
+
+	ctx := context.Background()
+	lib := library_id(t, store, "TV", t.TempDir())
+	entry_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
+		Media_type: "series", Title: "Miami",
+	})
+	if err != nil {
+		t.Fatalf("upsert: %v", err)
+	}
+	episode_id, err := store.Upsert_episode(ctx, database.Episode{
+		Catalog_entry_id: entry_id, Season_number: 1, Episode_number: 23,
+	})
+	if err != nil {
+		t.Fatalf("upsert episode: %v", err)
+	}
+	if _, err := store.Save_version(ctx, database.Version{
+		Episode_id: episode_id, Library_id: lib,
+		File_path:  "Miami/Miami Vice - S01E23 - Lombard - [DVD][x265 10-bit][AAC 5.1].mkv",
+		Size_bytes: 9000,
+	}); err != nil {
+		t.Fatalf("save version: %v", err)
+	}
+
+	applied, _, err := service.Rematch_one(ctx, entry_id)
+	if err != nil {
+		t.Fatalf("rematch: %v", err)
+	}
+	if !applied {
+		t.Fatalf("rematch did not match, queries = %v", meta.queries)
+	}
+	entry, err := store.Get_catalog_entry(ctx, entry_id)
+	if err != nil || entry == nil {
+		t.Fatalf("get entry: %v, %v", entry, err)
+	}
+	if entry.Tmdb_id != 1908 || entry.Title != "Miami Vice" {
+		t.Errorf("entry = %+v, want Miami Vice (1908)", entry)
+	}
+	if len(meta.queries) != 1 || meta.queries[0] != "Miami Vice" {
+		t.Errorf("queries = %v, want [\"Miami Vice\"]", meta.queries)
+	}
+}
+
 func Test_run_looks_series_up_by_its_show_name(t *testing.T) {
 	source := office_offline()
 	service, store := new_offline_service(t, source)

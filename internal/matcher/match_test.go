@@ -744,6 +744,71 @@ func Test_match_tries_alternate_name_in_tmdb_search(t *testing.T) {
 	}
 }
 
+func Test_match_camel_case_title_via_offline(t *testing.T) {
+	offline := &query_offline{answer: map[string]Offline_candidate{
+		"Red Dwarf": {Imdb_id: "tt0094535", Title: "Red Dwarf", Year: 1988, Media_type: scanner.Series},
+	}}
+	m := New(Options{Offline: offline})
+
+	result := m.Match(context.Background(), Input{
+		Path:      "/tv/RedDwarf/Season 1/Episode 1.mkv",
+		File_name: "RedDwarf", Folder_name: true,
+		Kind: scanner.Series,
+	})
+	if !result.Matched || result.Imdb_id != "tt0094535" {
+		t.Fatalf("expected RedDwarf to match via its split reading, got %+v (queries %v)", result, offline.queries)
+	}
+	if len(offline.queries) != 2 || offline.queries[0] != "RedDwarf" || offline.queries[1] != "Red Dwarf" {
+		t.Errorf("offline queries = %v, want [RedDwarf \"Red Dwarf\"]", offline.queries)
+	}
+}
+
+func Test_match_camel_case_title_via_tmdb(t *testing.T) {
+	meta := &query_metadata{tv: map[string]tmdb.Tv_search_result{
+		"Red Dwarf": {Id: 2343, Name: "Red Dwarf", First_air_date: "1988-02-15"},
+	}}
+	m := New(Options{Metadata: meta})
+
+	result := m.Match(context.Background(), Input{
+		Path:      "/tv/RedDwarf/Season 1/Episode 1.mkv",
+		File_name: "RedDwarf", Folder_name: true,
+		Kind: scanner.Series,
+	})
+	if !result.Matched || result.Tmdb_id != 2343 {
+		t.Fatalf("expected RedDwarf to match via tmdb with its split reading, got %+v (queries %v)", result, meta.queries)
+	}
+	if len(meta.queries) != 2 || meta.queries[0] != "RedDwarf" || meta.queries[1] != "Red Dwarf" {
+		t.Errorf("tmdb queries = %v, want [RedDwarf \"Red Dwarf\"]", meta.queries)
+	}
+}
+
+func Test_match_strips_season_audio_and_release_group(t *testing.T) {
+	offline := &query_offline{answer: map[string]Offline_candidate{
+		"Reacher": {Imdb_id: "tt9288030", Title: "Reacher", Year: 2022, Media_type: scanner.Series},
+	}}
+	m := New(Options{Offline: offline})
+
+	for _, name := range []string{
+		"Reacher S03 DDP5 1 x265-HODL",
+		"Reacher.S03.DDP5.1.x265-HODL",
+		"Reacher.S03.DDP5.1.x265-HODL.mkv",
+	} {
+		folder := !strings.HasSuffix(name, ".mkv")
+		result := m.Match(context.Background(), Input{
+			Path:      "/tv/Reacher/" + name,
+			File_name: name, Folder_name: folder,
+			Kind: scanner.Series,
+		})
+		if !result.Matched || result.Imdb_id != "tt9288030" {
+			t.Errorf("Match(%q) = %+v, want Reacher (tt9288030)", name, result)
+		}
+		if len(offline.queries) != 1 || offline.queries[0] != "Reacher" {
+			t.Errorf("Match(%q) queries = %v, want [Reacher]", name, offline.queries)
+		}
+		offline.queries = nil
+	}
+}
+
 // offline_lookup is a scripted Offline_resolver for the manual-match fallback.
 type offline_lookup struct {
 	fake_offline

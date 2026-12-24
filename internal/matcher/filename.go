@@ -29,6 +29,14 @@ var (
 	// name, e.g. "Some.Show.2001-2005.D5"; the whole range is a tag, not part of
 	// the title.
 	year_range_re = regexp.MustCompile(`\b(19\d{2}|20\d{2})\s*[-–]\s*(19\d{2}|20\d{2})\b`)
+	// audio_spec_re matches an audio codec together with its channel layout,
+	// e.g. "DDP5.1", "DD5 1", or "TrueHD.7.1". Dots are treated as separators,
+	// so "DDP5.1" otherwise splits into two stray title words ("DDP5", "1").
+	audio_spec_re = regexp.MustCompile(`(?i)\b(?:ddp|dd|dts|truehd|ac3|eac3|flac)[\s._-]*[57][\s._-]*1\b`)
+	// season_only_re matches a bare season tag ("S03") that remains after a
+	// season/episode pattern failed to match (e.g. a season release folder).
+	season_only_re = regexp.MustCompile(`(?i)^s\d{1,3}$`)
+	camel_case_re  = regexp.MustCompile(`([a-z])([A-Z])`)
 )
 
 // release_tags are scene/quality tokens that carry no title information and
@@ -47,8 +55,8 @@ var release_tags = map[string]bool{
 	"avc": true, "mpeg2": true, "xvid": true, "av1": true, "vp9": true,
 	// audio codec / channels
 	"aac": true, "ac3": true, "eac3": true, "dts": true, "dts-hd": true,
-	"truehd": true, "atmos": true, "flac": true, "opus": true,
-	"dd5": true, "dd7": true,
+	"truehd": true, "atmos": true, "flac": true, "opus": true, "dolby": true,
+	"dd": true, "dd5": true, "dd7": true, "ddp": true, "ddp5": true, "ddp7": true,
 	// other scene markers
 	"proper": true, "repack": true, "unrated": true, "remastered": true,
 	"subs": true, "subbed": true, "dubbed": true, "hdr": true,
@@ -134,9 +142,17 @@ func last_year(s string) (int, []int) {
 	return year, last
 }
 
+// split_camel_case inserts spaces at lowercase-to-uppercase boundaries, so a
+// compact show folder such as "RedDwarf" also reads as "Red Dwarf". It is used
+// for fallback lookup variants rather than rewriting the parsed title, so
+// genuine CamelCase names ("McDonald") still match their exact spelling first.
+func split_camel_case(s string) string {
+	return camel_case_re.ReplaceAllString(s, "$1 $2")
+}
+
 // clean_title removes bracketed groups, separator noise, leading-dash release
-// tags, known scene tags, apostrophes, and trailing junk tokens from a raw
-// title fragment.
+// tags, known scene tags, audio specs, bare season tags, apostrophes, and
+// trailing junk tokens from a raw title fragment.
 func clean_title(raw string) string {
 	raw = bracket_re.ReplaceAllString(raw, " ")
 	raw = strings.NewReplacer(
@@ -144,14 +160,20 @@ func clean_title(raw string) string {
 		"'", "", // "Dont Breathe" must match "Don't Breathe"
 		"(", " ", ")", " ", "[", " ", "]", " ", "{", " ", "}", " ",
 	).Replace(raw)
+	raw = audio_spec_re.ReplaceAllString(raw, " ")
 
 	fields := strings.Fields(raw)
 	kept := make([]string, 0, len(fields))
-	for _, field := range fields {
-		if strings.HasPrefix(field, "-") {
-			continue // trailing release group such as "…-RARBG"
+	for i := 0; i < len(fields); i++ {
+		field := fields[i]
+		lower := strings.ToLower(field)
+		// A two-word season label ("Season 3", "Series 2") says nothing about
+		// the show's identity.
+		if (lower == "season" || lower == "series") && i+1 < len(fields) && is_season_number(fields[i+1]) {
+			i++
+			continue
 		}
-		if release_tags[strings.ToLower(field)] {
+		if is_release_tag(field) {
 			continue
 		}
 		kept = append(kept, field)
@@ -164,6 +186,34 @@ func clean_title(raw string) string {
 	}
 	out := strings.Trim(strings.Join(kept, " "), " -")
 	return strings.Join(strings.Fields(out), " ")
+}
+
+// is_release_tag reports whether a token is a scene/quality tag or a release
+// group attached to one ("x265-HODL", "-RARBG").
+func is_release_tag(field string) bool {
+	if strings.HasPrefix(field, "-") || season_only_re.MatchString(field) {
+		return true
+	}
+	lower := strings.ToLower(field)
+	if release_tags[lower] {
+		return true
+	}
+	if idx := strings.IndexByte(field, '-'); idx > 0 {
+		return release_tags[strings.ToLower(field[:idx])]
+	}
+	return false
+}
+
+func is_season_number(field string) bool {
+	if len(field) == 0 || len(field) > 3 {
+		return false
+	}
+	for _, r := range field {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // is_junk_suffix reports whether a trailing token looks like a release-group

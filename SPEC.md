@@ -195,17 +195,22 @@ Priority order:
 
 1. **OpenSubtitles hash lookup** → canonical title + `imdb_id`.
 2. **TMDB search** — parse a best-guess title/year from the filename (clean
-   off release-group tags, quality tags, brackets), search TMDB, pick highest
-   confidence match. Fetch full metadata: overview, original title, year,
-   rating/vote count, genres, runtime, poster.
+   off release-group tags, quality tags, audio specs, season-only tags,
+   brackets), search TMDB, pick highest confidence match. Fetch full metadata:
+   overview, original title, year, rating/vote count, genres, runtime, poster.
 3. **IMDB datasets** (offline) — local enrichment/verification of titles,
    release years, and ids; primarily to disambiguate or fill gaps when APIs are
-   down or keys missing.
+   down or keys missing. Exact-title lookups also try a space-separated reading
+   of compact CamelCase names (`RedDwarf` → `Red Dwarf`) as a fallback, after
+   the original spelling.
 4. **Manual match / leave unmatched** — if nothing confident (< threshold),
    store as unmatched and surface in the web UI for a manual re-match.
 
 Series matching: match the series by cleaned show name, then attach specific
-season/episode metadata (episode title, airdate if available).
+season/episode metadata (episode title, airdate if available). When a show folder
+abbreviates the title and the episode file spells it out (`Miami/` vs
+`Miami Vice - S01E23 - ...`), the fuller episode-derived name is tried first so a
+short folder name cannot win as a suffix match of an unrelated show.
 
 ### 6.6 External API etiquette
 

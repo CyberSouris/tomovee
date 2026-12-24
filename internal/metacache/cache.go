@@ -35,35 +35,35 @@ func New(source matcher.Metadata_source, store *database.Store, ttl time.Duratio
 
 // Search_movie caches movie search results.
 func (c *Cache) Search_movie(ctx context.Context, query string, year int) ([]tmdb.Movie_search_result, error) {
-	return cached(c, ctx, "tmdb.search_movie", fmt.Sprintf("%s|%d", query, year),
+	return cached(ctx, c, "tmdb.search_movie", fmt.Sprintf("%s|%d", query, year),
 		func() ([]tmdb.Movie_search_result, error) { return c.source.Search_movie(ctx, query, year) })
 }
 
 // Search_tv caches TV search results.
 func (c *Cache) Search_tv(ctx context.Context, query string, year int) ([]tmdb.Tv_search_result, error) {
-	return cached(c, ctx, "tmdb.search_tv", fmt.Sprintf("%s|%d", query, year),
+	return cached(ctx, c, "tmdb.search_tv", fmt.Sprintf("%s|%d", query, year),
 		func() ([]tmdb.Tv_search_result, error) { return c.source.Search_tv(ctx, query, year) })
 }
 
 // Movie_details caches full movie records.
 func (c *Cache) Movie_details(ctx context.Context, id int) (*tmdb.Movie_details, error) {
-	return cached(c, ctx, "tmdb.movie", fmt.Sprintf("%d", id),
+	return cached(ctx, c, "tmdb.movie", fmt.Sprintf("%d", id),
 		func() (*tmdb.Movie_details, error) { return c.source.Movie_details(ctx, id) })
 }
 
 // Tv_details caches full TV records.
 func (c *Cache) Tv_details(ctx context.Context, id int) (*tmdb.Tv_details, error) {
-	return cached(c, ctx, "tmdb.tv", fmt.Sprintf("%d", id),
+	return cached(ctx, c, "tmdb.tv", fmt.Sprintf("%d", id),
 		func() (*tmdb.Tv_details, error) { return c.source.Tv_details(ctx, id) })
 }
 
 // Find_by_imdb caches external-id resolutions.
 func (c *Cache) Find_by_imdb(ctx context.Context, imdb_id string) (*tmdb.Find_result, error) {
-	return cached(c, ctx, "tmdb.find_imdb", imdb_id,
+	return cached(ctx, c, "tmdb.find_imdb", imdb_id,
 		func() (*tmdb.Find_result, error) { return c.source.Find_by_imdb(ctx, imdb_id) })
 }
 
-func cached[T any](c *Cache, ctx context.Context, kind, key string, fetch func() (T, error)) (T, error) {
+func cached[T any](ctx context.Context, c *Cache, kind, key string, fetch func() (T, error)) (T, error) {
 	var zero T
 	if payload, ok, err := c.store.Cache_get_fresh(ctx, kind, key, c.ttl); err != nil {
 		c.logger.Warn("metadata cache read failed", "kind", kind, "error", err)

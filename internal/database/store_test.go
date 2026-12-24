@@ -19,7 +19,7 @@ func new_test_store(t *testing.T) *Store {
 
 // save_file writes a media file for an entry with a status, so tests that care
 // about a title's match state can drive it through the files that own it.
-func save_file(t *testing.T, store *Store, ctx context.Context, entry int64, path, status string) int64 {
+func save_file(ctx context.Context, t *testing.T, store *Store, entry int64, path, status string) int64 {
 	t.Helper()
 	id, err := store.Save_version(ctx, Version{
 		Catalog_entry_id: entry, File_path: path, Size_bytes: 1, Status: status,
@@ -152,7 +152,7 @@ func Test_file_status_drives_entry_status(t *testing.T) {
 	if err != nil {
 		t.Fatalf("upsert entry: %v", err)
 	}
-	file_id := save_file(t, store, ctx, entry, "matrix.mkv", "needs_lookup")
+	file_id := save_file(ctx, t, store, entry, "matrix.mkv", "needs_lookup")
 
 	entry_row, err := store.Get_catalog_entry(ctx, entry)
 	if err != nil || entry_row == nil {
@@ -257,7 +257,7 @@ func Test_list_catalog_entries_filters(t *testing.T) {
 	})
 	// The Matrix and Breaking Bad are matched (they own a matched file);
 	// Mystery Film is not.
-	save_file(t, store, ctx, matrix, "/m/matrix.mkv", "matched")
+	save_file(ctx, t, store, matrix, "/m/matrix.mkv", "matched")
 	if _, err := store.Upsert_catalog_entry(ctx, Catalog_entry{
 		Media_type: "series", Title: "Breaking Bad", Release_year: 2008,
 		Genres: []string{"Drama"},
@@ -267,7 +267,7 @@ func Test_list_catalog_entries_filters(t *testing.T) {
 	bad, _ := store.Upsert_catalog_entry(ctx, Catalog_entry{
 		Media_type: "series", Title: "Breaking Bad", Release_year: 2008,
 	})
-	save_file(t, store, ctx, bad, "bb.s01e01.mkv", "matched")
+	save_file(ctx, t, store, bad, "bb.s01e01.mkv", "matched")
 	if _, err := store.Upsert_catalog_entry(ctx, Catalog_entry{
 		Media_type: "movie", Title: "Mystery Film", Release_year: 2020,
 	}); err != nil {
@@ -437,7 +437,7 @@ func seed_clause_catalog(t *testing.T) *Store {
 
 // list_titles lists the catalog matching filter and returns the sorted titles
 // so the filter tests can compare whole result sets regardless of row order.
-func list_titles(t *testing.T, store *Store, ctx context.Context, filter Catalog_filter) []string {
+func list_titles(ctx context.Context, t *testing.T, store *Store, filter Catalog_filter) []string {
 	t.Helper()
 	entries, err := store.List_catalog_entries(ctx, filter)
 	if err != nil {
@@ -458,30 +458,30 @@ func Test_list_catalog_entries_statuses_filter(t *testing.T) {
 	store := seed_clause_catalog(t)
 	ctx := context.Background()
 
-	if got := list_titles(t, store, ctx, Catalog_filter{}); len(got) != 3 {
+	if got := list_titles(ctx, t, store, Catalog_filter{}); len(got) != 3 {
 		t.Fatalf("unfiltered = %v, want 3 entries", got)
 	}
-	both := list_titles(t, store, ctx,
+	both := list_titles(ctx, t, store,
 		Catalog_filter{Statuses: []string{"matched", "needs_lookup"}})
 	if want := []string{"Blade Runner", "Breaking Bad", "The Matrix"}; !reflect.DeepEqual(both, want) {
 		t.Errorf("statuses [matched needs_lookup] = %v, want %v", both, want)
 	}
-	matched := list_titles(t, store, ctx,
+	matched := list_titles(ctx, t, store,
 		Catalog_filter{Statuses: []string{"matched"}})
 	if want := []string{"Blade Runner", "The Matrix"}; !reflect.DeepEqual(matched, want) {
 		t.Errorf("statuses [matched] = %v, want %v", matched, want)
 	}
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Statuses: []string{"needs_lookup"}}); !reflect.DeepEqual(got, []string{"Breaking Bad"}) {
 		t.Errorf("statuses [needs_lookup] = %v, want Breaking Bad", got)
 	}
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Statuses: []string{"nope"}}); len(got) != 3 {
 		t.Errorf("unknown status = %v, want all 3 entries (no known status named)", got)
 	}
 	// An empty status list must not filter at all: the clause builder guards
 	// zero-length lists before it ever reaches the placeholder join.
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Statuses: nil}); len(got) != 3 {
 		t.Errorf("empty status list = %v, want all 3 entries", got)
 	}
@@ -493,54 +493,54 @@ func Test_list_catalog_entries_year_genres_poster_library_filters(t *testing.T) 
 	store := seed_clause_catalog(t)
 	ctx := context.Background()
 
-	if got := list_titles(t, store, ctx, Catalog_filter{Year: 1999}); !reflect.DeepEqual(got, []string{"The Matrix"}) {
+	if got := list_titles(ctx, t, store, Catalog_filter{Year: 1999}); !reflect.DeepEqual(got, []string{"The Matrix"}) {
 		t.Errorf("year 1999 = %v, want The Matrix", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{Year: 2000}); len(got) != 0 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Year: 2000}); len(got) != 0 {
 		t.Errorf("year 2000 = %v, want nothing", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{Year: 0}); len(got) != 3 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Year: 0}); len(got) != 3 {
 		t.Errorf("no year = %v, want all 3 entries", got)
 	}
 
-	if got := list_titles(t, store, ctx, Catalog_filter{Genres: []string{"Sci-Fi"}}); len(got) != 2 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Genres: []string{"Sci-Fi"}}); len(got) != 2 {
 		t.Errorf("genres [Sci-Fi] = %v, want the two Sci-Fi movies", got)
 	}
 	// Genres intersect: Blade Runner is the only entry carrying both.
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Genres: []string{"Sci-Fi", "Drama"}}); !reflect.DeepEqual(got, []string{"Blade Runner"}) {
 		t.Errorf("genres [Sci-Fi Drama] = %v, want Blade Runner", got)
 	}
 	// An empty genre name is skipped rather than matching nothing.
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Genres: []string{"", "Drama"}}); len(got) != 2 {
 		t.Errorf("genres [<empty> Drama] = %v, want the two Drama entries", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{Genres: []string{"Nope"}}); len(got) != 0 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Genres: []string{"Nope"}}); len(got) != 0 {
 		t.Errorf("genres [Nope] = %v, want nothing", got)
 	}
 
-	if got := list_titles(t, store, ctx, Catalog_filter{Has_poster: true}); len(got) != 2 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Has_poster: true}); len(got) != 2 {
 		t.Errorf("has_poster = %v, want the two entries with posters", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{}); len(got) != 3 {
+	if got := list_titles(ctx, t, store, Catalog_filter{}); len(got) != 3 {
 		t.Errorf("no poster filter = %v, want all 3 entries", got)
 	}
 
-	if got := list_titles(t, store, ctx, Catalog_filter{Library: "Movies"}); len(got) != 2 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Library: "Movies"}); len(got) != 2 {
 		t.Errorf("library Movies = %v, want the two movies", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{Library: "Shows"}); !reflect.DeepEqual(got, []string{"Breaking Bad"}) {
+	if got := list_titles(ctx, t, store, Catalog_filter{Library: "Shows"}); !reflect.DeepEqual(got, []string{"Breaking Bad"}) {
 		t.Errorf("library Shows = %v, want Breaking Bad", got)
 	}
-	if got := list_titles(t, store, ctx, Catalog_filter{Library: "Nope"}); len(got) != 0 {
+	if got := list_titles(ctx, t, store, Catalog_filter{Library: "Nope"}); len(got) != 0 {
 		t.Errorf("unknown library = %v, want nothing", got)
 	}
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Libraries: []string{"Movies", "Shows"}}); len(got) != 3 {
 		t.Errorf("libraries [Movies Shows] = %v, want all 3 entries", got)
 	}
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Libraries: nil}); len(got) != 3 {
 		t.Errorf("empty libraries = %v, want all 3 entries", got)
 	}
@@ -552,14 +552,14 @@ func Test_list_catalog_entries_combined_clause_filters(t *testing.T) {
 	store := seed_clause_catalog(t)
 	ctx := context.Background()
 
-	both := list_titles(t, store, ctx, Catalog_filter{
+	both := list_titles(ctx, t, store, Catalog_filter{
 		Statuses: []string{"matched", "needs_lookup"}, Resolution: "1080p",
 		Language: "eng", Libraries: []string{"Movies", "Shows"},
 	})
 	if want := []string{"Breaking Bad", "The Matrix"}; !reflect.DeepEqual(both, want) {
 		t.Errorf("combined 1080p/eng = %v, want %v", both, want)
 	}
-	narrowed := list_titles(t, store, ctx, Catalog_filter{
+	narrowed := list_titles(ctx, t, store, Catalog_filter{
 		Statuses: []string{"matched", "needs_lookup"}, Resolution: "1080p",
 		Language: "eng", Libraries: []string{"Shows"},
 	})
@@ -568,7 +568,7 @@ func Test_list_catalog_entries_combined_clause_filters(t *testing.T) {
 	}
 	// Blade Runner is 4K with a fre track, so a 4K/eng combination matches
 	// nothing at all.
-	if got := list_titles(t, store, ctx,
+	if got := list_titles(ctx, t, store,
 		Catalog_filter{Resolution: "4K", Language: "eng"}); len(got) != 0 {
 		t.Errorf("4K/eng = %v, want nothing", got)
 	}
@@ -593,8 +593,8 @@ func Test_genre_counts(t *testing.T) {
 		t.Fatalf("upsert unmatched drama: %v", err)
 	}
 	// The Matrix and Alien are matched; Unmatched Drama has no file.
-	save_file(t, store, ctx, matrix, "matrix.mkv", "matched")
-	save_file(t, store, ctx, alien, "alien.mkv", "matched")
+	save_file(ctx, t, store, matrix, "matrix.mkv", "matched")
+	save_file(ctx, t, store, alien, "alien.mkv", "matched")
 
 	matched, err := store.Genre_counts(ctx, "matched")
 	if err != nil {
@@ -1075,7 +1075,7 @@ func Test_delete_catalog_entry_detaches_files(t *testing.T) {
 	store := new_test_store(t)
 
 	id, _ := store.Upsert_catalog_entry(ctx, Catalog_entry{Media_type: "movie", Title: "Gone"})
-	file_id := save_file(t, store, ctx, id, "gone.mkv", "matched")
+	file_id := save_file(ctx, t, store, id, "gone.mkv", "matched")
 
 	if err := store.Delete_catalog_entry(ctx, id); err != nil {
 		t.Fatalf("delete: %v", err)
@@ -1096,7 +1096,7 @@ func Test_delete_orphan_entries_prunes_empty_entries(t *testing.T) {
 	store := new_test_store(t)
 
 	id, _ := store.Upsert_catalog_entry(ctx, Catalog_entry{Media_type: "movie", Title: "Solo"})
-	file_id := save_file(t, store, ctx, id, "solo.mkv", "matched")
+	file_id := save_file(ctx, t, store, id, "solo.mkv", "matched")
 
 	if err := store.Delete_version(ctx, file_id); err != nil {
 		t.Fatalf("delete file: %v", err)

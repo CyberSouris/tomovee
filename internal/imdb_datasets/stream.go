@@ -41,7 +41,7 @@ func Open_stream(ctx context.Context, index_db_path string, base string, logs *s
 	if on_progress != nil {
 		on_progress(Build_progress{Step: Build_stale, Total: total})
 	}
-	exports := stream_exports(client, ctx, base, stems)
+	exports := stream_exports(ctx, client, base, stems)
 	if err := build_index_db_exports(index_db_path, logs, on_progress, exports); err != nil {
 		return nil, err
 	}
@@ -77,12 +77,12 @@ func stream_manifest(client *http.Client, base string) ([]string, int64) {
 
 // stream_exports returns per-stem export sources that fetch each dataset over
 // HTTP and decompress it on the fly.
-func stream_exports(client *http.Client, ctx context.Context, base string, stems []string) map[string]export_source {
+func stream_exports(ctx context.Context, client *http.Client, base string, stems []string) map[string]export_source {
 	exports := make(map[string]export_source, len(stems))
 	for _, stem := range stems {
 		stem := stem
 		exports[stem] = export_source{open: func(counter *byte_counter) (io.ReadCloser, int64, error) {
-			return open_stream_export(client, ctx, base, stem, counter)
+			return open_stream_export(ctx, client, base, stem, counter)
 		}}
 	}
 	return exports
@@ -91,7 +91,7 @@ func stream_exports(client *http.Client, ctx context.Context, base string, stems
 // open_stream_export opens one dataset's compressed export over HTTP, wires the
 // byte counter to the raw compressed body so its count tracks the compressed
 // size, and returns a decompressed reader plus the advertised content length.
-func open_stream_export(client *http.Client, ctx context.Context, base, stem string, counter *byte_counter) (io.ReadCloser, int64, error) {
+func open_stream_export(ctx context.Context, client *http.Client, base, stem string, counter *byte_counter) (io.ReadCloser, int64, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/"+stem+".tsv.gz", http.NoBody)
 	if err != nil {
 		return nil, 0, err

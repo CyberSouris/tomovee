@@ -45,11 +45,32 @@ func Discover(ctx context.Context, opts Discover_options) ([]Found_file, error) 
 	if opts.Root == "" {
 		return nil, fmt.Errorf("scanner: root must not be empty")
 	}
-	var (
-		files []Found_file
-		errs  []string
-		excl  []string
-	)
+	root, err := filepath.Abs(opts.Root)
+	if err != nil {
+		return nil, err
+	}
+	w := &discovery_walk{ctx: ctx, root: root, opts: opts, excl: resolve_excludes(opts)}
+	if err := filepath.WalkDir(root, w.visit); err != nil {
+		return w.files, err
+	}
+	if len(w.errs) > 0 {
+		sort.Strings(w.errs)
+		return w.files, fmt.Errorf("discovery reported %d problem(s): %s", len(w.errs), strings.Join(w.errs, "; "))
+	}
+	return w.files, nil
+}
+
+type discovery_walk struct {
+	ctx   context.Context
+	root  string
+	opts  Discover_options
+	excl  []string
+	files []Found_file
+	errs  []string
+}
+
+func resolve_excludes(opts Discover_options) []string {
+	var excl []string
 	for _, p := range opts.Exclude_patterns {
 		abs, err := filepath.Abs(filepath.Join(opts.Root, p))
 		if err != nil {
@@ -57,84 +78,70 @@ func Discover(ctx context.Context, opts Discover_options) ([]Found_file, error) 
 		}
 		excl = append(excl, abs)
 	}
+	return excl
+}
 
-	root, err := filepath.Abs(opts.Root)
+func (w *discovery_walk) visit(path string, d fs.DirEntry, err error) error {
 	if err != nil {
-		return nil, err
+		w.errs = append(w.errs, fmt.Sprintf("%s: %v", path, err))
+		return nil
 	}
-
-	walk_fn := func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", path, err))
-			return nil
+	if w.ctx != nil {
+		if cerr := w.ctx.Err(); cerr != nil {
+			return cerr
 		}
-		if ctx != nil {
-			if cerr := ctx.Err(); cerr != nil {
-				return cerr
-			}
-		}
-		name := d.Name()
-		if d.IsDir() {
-			if name == "." || name == ".." {
-				return nil
-			}
-			if strings.HasPrefix(name, ".") {
-				return filepath.SkipDir
-			}
-			if opts.Flat && path != root {
-				return filepath.SkipDir
-			}
+	}
+	name := d.Name()
+	if d.IsDir() {
+		if name == "." || name == ".." {
 			return nil
 		}
 		if strings.HasPrefix(name, ".") {
-			return nil
+			return filepath.SkipDir
 		}
-		if is_excluded(path, excl) {
-			return nil
+		if w.opts.Flat && path != w.root {
+			return filepath.SkipDir
 		}
-
-		info, err := d.Info()
-		if err != nil {
-			errs = append(errs, fmt.Sprintf("%s: %v", path, err))
-			return nil
-		}
-		classified := Classify(name, info.Size(), opts.Min_size_bytes)
-		if classified.Kind == Video && classified.Type == Movie {
-			if hint, ok := episode_hint_of_folder(path, root); ok {
-				classified = Classified{Kind: Video, Type: Series, Episode: hint}
-			}
-		}
-		if classified.Kind != Video {
-			return nil
-		}
-		series_root := ""
-		if classified.Type == Series {
-			if root := Series_root_of(path); root != opts.Root {
-				series_root = root
-			}
-		}
-		files = append(files, Found_file{
-			Path:        path,
-			Name:        name,
-			Size_bytes:  info.Size(),
-			Mtime:       info.ModTime(),
-			Episode:     classified.Episode,
-			Media_type:  classified.Type,
-			Is_special:  classified.Episode != nil && classified.Episode.Is_special,
-			Series_root: series_root,
-		})
 		return nil
 	}
+	if strings.HasPrefix(name, ".") || is_excluded(path, w.excl) {
+		return nil
+	}
+	return w.add_file(path, name, d)
+}
 
-	err = filepath.WalkDir(root, walk_fn)
+func (w *discovery_walk) add_file(path, name string, d fs.DirEntry) error {
+	info, err := d.Info()
 	if err != nil {
-		return files, err
+		w.errs = append(w.errs, fmt.Sprintf("%s: %v", path, err))
+		return nil
 	}
-	if len(errs) > 0 {
-		sort.Strings(errs)
-		return files, fmt.Errorf("discovery reported %d problem(s): %s", len(errs), strings.Join(errs, "; "))
+	classified := Classify(name, info.Size(), w.opts.Min_size_bytes)
+	if classified.Kind == Video && classified.Type == Movie {
+		if hint, ok := episode_hint_of_folder(path, w.root); ok {
+			classified = Classified{Kind: Video, Type: Series, Episode: hint}
+		}
 	}
-	return files, nil
+	if classified.Kind != Video {
+		return nil
+	}
+	series_root := ""
+	if classified.Type == Series {
+		if root := Series_root_of(path); root != w.opts.Root {
+			series_root = root
+		}
+	}
+	w.files = append(w.files, Found_file{
+		Path:        path,
+		Name:        name,
+		Size_bytes:  info.Size(),
+		Mtime:       info.ModTime(),
+		Episode:     classified.Episode,
+		Media_type:  classified.Type,
+		Is_special:  classified.Episode != nil && classified.Episode.Is_special,
+		Series_root: series_root,
+	})
+	return nil
 }
 
 func is_excluded(path string, patterns []string) bool {

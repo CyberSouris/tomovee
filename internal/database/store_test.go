@@ -17,6 +17,13 @@ func new_test_store(t *testing.T) *Store {
 	return New_store(d)
 }
 
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
 // save_file writes a media file for an entry with a status, so tests that care
 // about a title's match state can drive it through the files that own it.
 func save_file(ctx context.Context, t *testing.T, store *Store, entry int64, path, status string) int64 {
@@ -908,14 +915,10 @@ func Test_reset_catalogs_scopes_to_named_libraries(t *testing.T) {
 	store := new_test_store(t)
 
 	for _, name := range []string{"A", "B"} {
-		if err := store.Upsert_library(ctx, name, "/media/"+name, false); err != nil {
-			t.Fatalf("upsert library %s: %v", name, err)
-		}
+		must_no_err(t, store.Upsert_library(ctx, name, "/media/"+name, false), "upsert library "+name)
 	}
 	libraries, err := store.List_libraries(ctx)
-	if err != nil {
-		t.Fatalf("list libraries: %v", err)
-	}
+	must_no_err(t, err, "list libraries")
 	ids := map[string]int64{}
 	for _, library := range libraries {
 		ids[library.Name] = library.Id
@@ -928,47 +931,36 @@ func Test_reset_catalogs_scopes_to_named_libraries(t *testing.T) {
 	only_b, _ := store.Upsert_catalog_entry(ctx, Catalog_entry{
 		Media_type: "movie", Title: "Only B"})
 
-	if _, err := store.Save_version(ctx, Version{
-		Catalog_entry_id: only_a, Library_id: ids["A"], File_path: "Only.A.mkv", Size_bytes: 1}); err != nil {
-		t.Fatalf("save only-a: %v", err)
-	}
-	if _, err := store.Save_version(ctx, Version{
-		Catalog_entry_id: shared, Library_id: ids["A"], File_path: "Shared.A.mkv", Size_bytes: 1}); err != nil {
-		t.Fatalf("save shared-a: %v", err)
-	}
-	if _, err := store.Save_version(ctx, Version{
-		Catalog_entry_id: shared, Library_id: ids["B"], File_path: "Shared.B.mkv", Size_bytes: 1}); err != nil {
-		t.Fatalf("save shared-b: %v", err)
-	}
-	if _, err := store.Save_version(ctx, Version{
-		Catalog_entry_id: only_b, Library_id: ids["B"], File_path: "Only.B.mkv", Size_bytes: 1}); err != nil {
-		t.Fatalf("save only-b: %v", err)
-	}
+	_, err = store.Save_version(ctx, Version{
+		Catalog_entry_id: only_a, Library_id: ids["A"], File_path: "Only.A.mkv", Size_bytes: 1})
+	must_no_err(t, err, "save only-a")
+	_, err = store.Save_version(ctx, Version{
+		Catalog_entry_id: shared, Library_id: ids["A"], File_path: "Shared.A.mkv", Size_bytes: 1})
+	must_no_err(t, err, "save shared-a")
+	_, err = store.Save_version(ctx, Version{
+		Catalog_entry_id: shared, Library_id: ids["B"], File_path: "Shared.B.mkv", Size_bytes: 1})
+	must_no_err(t, err, "save shared-b")
+	_, err = store.Save_version(ctx, Version{
+		Catalog_entry_id: only_b, Library_id: ids["B"], File_path: "Only.B.mkv", Size_bytes: 1})
+	must_no_err(t, err, "save only-b")
 
 	// A series episode backed only by library A must go with it.
 	series, _ := store.Upsert_catalog_entry(ctx, Catalog_entry{
 		Media_type: "series", Title: "Only A Series"})
 	episode, err := store.Upsert_episode(ctx, Episode{
 		Catalog_entry_id: series, Season_number: 1, Episode_number: 1})
-	if err != nil {
-		t.Fatalf("upsert episode: %v", err)
-	}
-	if _, err := store.Save_version(ctx, Version{
-		Episode_id: episode, Library_id: ids["A"], File_path: "Only.A.S01E01.mkv", Size_bytes: 1}); err != nil {
-		t.Fatalf("save episode version: %v", err)
-	}
+	must_no_err(t, err, "upsert episode")
+	_, err = store.Save_version(ctx, Version{
+		Episode_id: episode, Library_id: ids["A"], File_path: "Only.A.S01E01.mkv", Size_bytes: 1})
+	must_no_err(t, err, "save episode version")
 
 	// An empty list is a no-op.
-	if err := store.Reset_catalogs(ctx, nil); err != nil {
-		t.Fatalf("reset empty: %v", err)
-	}
+	must_no_err(t, store.Reset_catalogs(ctx, nil), "reset empty")
 	if entry, _ := store.Get_catalog_entry(ctx, only_a); entry == nil {
 		t.Fatal("empty reset dropped an entry")
 	}
 
-	if err := store.Reset_catalogs(ctx, []int64{ids["A"]}); err != nil {
-		t.Fatalf("reset A: %v", err)
-	}
+	must_no_err(t, store.Reset_catalogs(ctx, []int64{ids["A"]}), "reset A")
 
 	if entry, _ := store.Get_catalog_entry(ctx, only_a); entry != nil {
 		t.Errorf("entry backed only by A survived: %+v", entry)
@@ -983,11 +975,22 @@ func Test_reset_catalogs_scopes_to_named_libraries(t *testing.T) {
 		t.Error("entry shared with B was dropped")
 	}
 	versions, err := store.List_versions_for_entry(ctx, shared)
-	if err != nil {
-		t.Fatalf("list shared versions: %v", err)
-	}
+	must_no_err(t, err, "list shared versions")
 	if len(versions) != 1 || versions[0].File_path != "Shared.B.mkv" {
 		t.Errorf("shared versions = %+v, want only the B file", versions)
+	}
+}
+
+func assert_entry_match_cleared(t *testing.T, entry *Catalog_entry) {
+	t.Helper()
+	if entry.Matched || entry.Title != "Breaking Bad" || entry.Release_year != 0 {
+		t.Errorf("entry = %+v, want unmatched/raw title raw year", entry)
+	}
+	if entry.Imdb_id != "" || entry.Tmdb_id != 0 || entry.Poster_path != "" {
+		t.Errorf("matched identity survived reset: %+v", entry)
+	}
+	if len(entry.Genres) != 0 {
+		t.Errorf("genres survived reset: %+v", entry.Genres)
 	}
 }
 
@@ -1000,49 +1003,32 @@ func Test_reset_entry_match_clears_matched_metadata(t *testing.T) {
 		Release_year: 2008, Imdb_id: "tt0903747", Tmdb_id: 1396,
 		Poster_path: "/poster.jpg", Genres: []string{"Drama"},
 	})
-	if err != nil {
-		t.Fatalf("upsert entry: %v", err)
-	}
+	must_no_err(t, err, "upsert entry")
 	episode_id, err := store.Upsert_episode(ctx, Episode{
 		Catalog_entry_id: id, Season_number: 1, Episode_number: 1,
 		Title: "Pilot",
 	})
-	if err != nil {
-		t.Fatalf("upsert episode: %v", err)
-	}
-	if _, err := store.Save_version(ctx, Version{
+	must_no_err(t, err, "upsert episode")
+	_, err = store.Save_version(ctx, Version{
 		Episode_id: episode_id, File_path: "bb.s01e01.mkv", Size_bytes: 1, Status: "matched",
-	}); err != nil {
-		t.Fatalf("save file: %v", err)
-	}
-	if err := store.Upsert_series_metadata(ctx, Series_metadata{
+	})
+	must_no_err(t, err, "save file")
+	err = store.Upsert_series_metadata(ctx, Series_metadata{
 		Catalog_entry_id: id, First_air_date: "2008-01-20", Num_episodes: 62,
-	}); err != nil {
-		t.Fatalf("upsert series metadata: %v", err)
-	}
-	if err := store.Replace_candidates(ctx, id, []Candidate{
+	})
+	must_no_err(t, err, "upsert series metadata")
+	err = store.Replace_candidates(ctx, id, []Candidate{
 		{Tmdb_id: 1396, Title: "Breaking Bad", Year: 2008, Media_type: "series", Score: 0.4},
-	}); err != nil {
-		t.Fatalf("replace candidates: %v", err)
-	}
+	})
+	must_no_err(t, err, "replace candidates")
 
-	if err := store.Reset_entry_match(ctx, id, "Breaking Bad", 0); err != nil {
-		t.Fatalf("reset entry match: %v", err)
-	}
+	must_no_err(t, store.Reset_entry_match(ctx, id, "Breaking Bad", 0), "reset entry match")
 
 	entry, err := store.Get_catalog_entry(ctx, id)
 	if err != nil || entry == nil {
 		t.Fatalf("get entry: %v", err)
 	}
-	if entry.Matched || entry.Title != "Breaking Bad" || entry.Release_year != 0 {
-		t.Errorf("entry = %+v, want unmatched/raw title raw year", entry)
-	}
-	if entry.Imdb_id != "" || entry.Tmdb_id != 0 || entry.Poster_path != "" {
-		t.Errorf("matched identity survived reset: %+v", entry)
-	}
-	if len(entry.Genres) != 0 {
-		t.Errorf("genres survived reset: %+v", entry.Genres)
-	}
+	assert_entry_match_cleared(t, entry)
 	if meta, _ := store.Get_series_metadata(ctx, id); meta != nil {
 		t.Errorf("series metadata survived reset: %+v", meta)
 	}
@@ -1050,9 +1036,7 @@ func Test_reset_entry_match_clears_matched_metadata(t *testing.T) {
 		t.Errorf("candidates survived reset: %+v", candidates)
 	}
 	episodes, err := store.List_episodes(ctx, id)
-	if err != nil {
-		t.Fatalf("list episodes: %v", err)
-	}
+	must_no_err(t, err, "list episodes")
 	if len(episodes) != 1 {
 		t.Fatalf("episodes = %d, want the row kept", len(episodes))
 	}

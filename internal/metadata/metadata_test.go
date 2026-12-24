@@ -15,6 +15,29 @@ func load_fixture(t *testing.T, name string) []byte {
 	return data
 }
 
+func assert_video_info(t *testing.T, info *File_info) {
+	t.Helper()
+	if info.Video == nil {
+		t.Fatal("expected a video stream")
+	}
+	v := info.Video
+	if v.Codec != "h264" || v.Width != 1280 || v.Height != 720 {
+		t.Errorf("video = %+v", v)
+	}
+	if v.Resolution_label != "720p" {
+		t.Errorf("resolution label = %q", v.Resolution_label)
+	}
+	if v.Bit_depth != 8 {
+		t.Errorf("bit depth = %d", v.Bit_depth)
+	}
+	if v.Frame_rate != 24.0 {
+		t.Errorf("frame rate = %v", v.Frame_rate)
+	}
+	if v.Hdr {
+		t.Error("expected no HDR on sdr fixture")
+	}
+}
+
 func Test_parse_mp4_fixture(t *testing.T) {
 	info, err := Parse_from_json("/movies/example.mp4", load_fixture(t, "sample.mp4.json"))
 	if err != nil {
@@ -29,25 +52,7 @@ func Test_parse_mp4_fixture(t *testing.T) {
 	if info.Size_bytes != 89872 {
 		t.Errorf("size = %d, want 89872", info.Size_bytes)
 	}
-	if info.Video == nil {
-		t.Fatal("expected a video stream")
-	}
-	v := info.Video
-	if v.Codec != "h264" || v.Width != 1280 || v.Height != 720 {
-		t.Errorf("video = %+v", v)
-	}
-	if v.Resolution_label != "720p" {
-		t.Errorf("resolution label = %q, want 720p", v.Resolution_label)
-	}
-	if v.Bit_depth != 8 {
-		t.Errorf("bit depth = %d, want 8", v.Bit_depth)
-	}
-	if v.Frame_rate != 24.0 {
-		t.Errorf("frame rate = %v, want 24", v.Frame_rate)
-	}
-	if v.Hdr {
-		t.Error("expected no HDR on sdr fixture")
-	}
+	assert_video_info(t, info)
 	if len(info.Audio) != 2 {
 		t.Fatalf("audio streams = %d, want 2", len(info.Audio))
 	}

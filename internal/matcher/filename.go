@@ -205,7 +205,7 @@ func is_release_tag(field string) bool {
 }
 
 func is_season_number(field string) bool {
-	if len(field) == 0 || len(field) > 3 {
+	if field == "" || len(field) > 3 {
 		return false
 	}
 	for _, r := range field {

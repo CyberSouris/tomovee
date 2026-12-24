@@ -646,7 +646,7 @@ func (f *miami_tmdb) Search_tv(_ context.Context, query string, _ int) ([]tmdb.T
 	return nil, nil
 }
 
-func (f *miami_tmdb) Tv_details(_ context.Context, id int) (*tmdb.Tv_details, error) {
+func (*miami_tmdb) Tv_details(_ context.Context, id int) (*tmdb.Tv_details, error) {
 	return &tmdb.Tv_details{Id: id, Name: "Miami Vice", First_air_date: "1984-09-16"}, nil
 }
 
@@ -834,20 +834,14 @@ func Test_split_version_to_movie_from_series_entry(t *testing.T) {
 	entry_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "series", Title: "The Matrix",
 	})
-	if err != nil {
-		t.Fatalf("upsert: %v", err)
-	}
+	must_no_err(t, err, "upsert")
 	version_id, err := store.Save_version(ctx, database.Version{
 		Catalog_entry_id: entry_id, File_path: "/media/The.Matrix.1999.mkv", Size_bytes: 1234,
 	})
-	if err != nil {
-		t.Fatalf("save version: %v", err)
-	}
+	must_no_err(t, err, "save version")
 
 	new_id, err := service.Split_version_to_movie(ctx, version_id)
-	if err != nil {
-		t.Fatalf("split: %v", err)
-	}
+	must_no_err(t, err, "split")
 	if new_id == 0 {
 		t.Fatal("split returned no new entry")
 	}
@@ -859,9 +853,7 @@ func Test_split_version_to_movie_from_series_entry(t *testing.T) {
 		t.Errorf("split entry = %+v", entry)
 	}
 	versions, err := store.List_versions_for_entry(ctx, new_id)
-	if err != nil {
-		t.Fatalf("list new versions: %v", err)
-	}
+	must_no_err(t, err, "list new versions")
 	if len(versions) != 1 || versions[0].Id != version_id {
 		t.Errorf("new entry versions = %+v, want the split file", versions)
 	}
@@ -916,20 +908,14 @@ func Test_assign_version_to_episode_from_series(t *testing.T) {
 	entry_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "series", Title: "The Office",
 	})
-	if err != nil {
-		t.Fatalf("upsert: %v", err)
-	}
+	must_no_err(t, err, "upsert")
 	version_id, err := store.Save_version(ctx, database.Version{
 		Catalog_entry_id: entry_id, File_path: "/media/The.Office/Interviews.mkv", Size_bytes: 1234,
 	})
-	if err != nil {
-		t.Fatalf("save version: %v", err)
-	}
+	must_no_err(t, err, "save version")
 
 	episode_id, err := service.Assign_version_to_episode(ctx, version_id, 1, 3)
-	if err != nil {
-		t.Fatalf("assign: %v", err)
-	}
+	must_no_err(t, err, "assign")
 	episode, err := store.Get_episode(ctx, episode_id)
 	if err != nil || episode == nil {
 		t.Fatalf("get episode: %v, %v", episode, err)
@@ -1004,6 +990,16 @@ func Test_assign_version_to_episode_moves_within_series(t *testing.T) {
 	}
 }
 
+// must_no_err keeps test setup concise and the functions' cyclomatic complexity
+// below DeepSource's GO-R1005 threshold (>15); each inline if err != nil branch
+// would otherwise add a decision point to a long test.
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
 func store_entry(t *testing.T, store *database.Store, id int64) *database.Catalog_entry {
 	t.Helper()
 	entry, err := store.Get_catalog_entry(context.Background(), id)
@@ -1021,41 +1017,30 @@ func Test_reclassify_movie_to_series_groups_show_folder(t *testing.T) {
 	anchor_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "movie", Title: "The Office S01E01",
 	})
-	if err != nil {
-		t.Fatalf("upsert anchor: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert anchor")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: anchor_id, Library_id: lib, File_path: "The.Office/Season 1/The.Office.S01E01.mkv", Size_bytes: 1000,
-	}); err != nil {
-		t.Fatalf("save anchor version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save anchor version")
 	sibling_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "movie", Title: "The Office S01E02",
 	})
-	if err != nil {
-		t.Fatalf("upsert sibling: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert sibling")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: sibling_id, Library_id: lib, File_path: "The.Office/Season 1/The.Office.S01E02.mkv", Size_bytes: 1100,
-	}); err != nil {
-		t.Fatalf("save sibling version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save sibling version")
 	extra_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "movie", Title: "Interviews",
 	})
-	if err != nil {
-		t.Fatalf("upsert extra: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert extra")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: extra_id, Library_id: lib, File_path: "The.Office/Season 1/Interviews.mkv", Size_bytes: 900,
-	}); err != nil {
-		t.Fatalf("save extra version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save extra version")
 
 	target, applied, candidates, err := service.Reclassify(ctx, anchor_id, true)
-	if err != nil {
-		t.Fatalf("reclassify: %v", err)
-	}
+	must_no_err(t, err, "reclassify")
 	if target != anchor_id {
 		t.Fatalf("target = %d, want the flipped anchor %d", target, anchor_id)
 	}
@@ -1065,9 +1050,7 @@ func Test_reclassify_movie_to_series_groups_show_folder(t *testing.T) {
 
 	for _, gone := range []int64{sibling_id, extra_id} {
 		entry, err := store.Get_catalog_entry(ctx, gone)
-		if err != nil {
-			t.Fatalf("get drained entry: %v", err)
-		}
+		must_no_err(t, err, "get drained entry")
 		if entry != nil {
 			t.Errorf("drained entry %d still exists: %+v", gone, entry)
 		}
@@ -1080,27 +1063,21 @@ func Test_reclassify_movie_to_series_groups_show_folder(t *testing.T) {
 		t.Errorf("anchor = %+v, want series named after the folder", anchor)
 	}
 	episodes, err := store.List_episodes(ctx, anchor_id)
-	if err != nil {
-		t.Fatalf("list episodes: %v", err)
-	}
+	must_no_err(t, err, "list episodes")
 	if len(episodes) != 3 {
 		t.Fatalf("episodes = %d, want the two folded episode rows plus the numbered interview file", len(episodes))
 	}
 	var episode_versions int
 	for _, episode := range episodes {
 		versions, err := store.List_versions_for_episode(ctx, episode.Id)
-		if err != nil {
-			t.Fatalf("episode versions: %v", err)
-		}
+		must_no_err(t, err, "episode versions")
 		episode_versions += len(versions)
 	}
 	if episode_versions != 3 {
 		t.Errorf("versions on episodes = %d, want 3", episode_versions)
 	}
 	extra, err := store.List_versions_for_entry(ctx, anchor_id)
-	if err != nil {
-		t.Fatalf("list extra versions: %v", err)
-	}
+	must_no_err(t, err, "list extra versions")
 	if len(extra) != 0 {
 		t.Errorf("extra versions on the show = %d, want none left loose", len(extra))
 	}
@@ -1114,37 +1091,27 @@ func Test_reclassify_movie_to_series_merges_into_existing_series(t *testing.T) {
 	series_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "series", Title: "The Office",
 	})
-	if err != nil {
-		t.Fatalf("upsert series: %v", err)
-	}
+	must_no_err(t, err, "upsert series")
 	episode_id, err := store.Upsert_episode(ctx, database.Episode{
 		Catalog_entry_id: series_id, Season_number: 1, Episode_number: 1,
 	})
-	if err != nil {
-		t.Fatalf("upsert episode: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert episode")
+	_, err = store.Save_version(ctx, database.Version{
 		Episode_id: episode_id, Library_id: lib, File_path: "The.Office/Season 1/The.Office.S01E01.mkv", Size_bytes: 1000,
-	}); err != nil {
-		t.Fatalf("save series version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save series version")
 
 	movie_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "movie", Title: "The Office Interviews",
 	})
-	if err != nil {
-		t.Fatalf("upsert movie: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert movie")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: movie_id, Library_id: lib, File_path: "The.Office/Season 1/Interviews.mkv", Size_bytes: 900,
-	}); err != nil {
-		t.Fatalf("save movie version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save movie version")
 
 	target, applied, candidates, err := service.Reclassify(ctx, movie_id, true)
-	if err != nil {
-		t.Fatalf("reclassify: %v", err)
-	}
+	must_no_err(t, err, "reclassify")
 	if target != series_id {
 		t.Fatalf("target = %d, want the existing series %d", target, series_id)
 	}
@@ -1162,16 +1129,12 @@ func Test_reclassify_movie_to_series_merges_into_existing_series(t *testing.T) {
 		t.Errorf("series = %+v, want matched tt0386676", series)
 	}
 	episodes, err := store.List_episodes(ctx, series_id)
-	if err != nil {
-		t.Fatalf("list episodes: %v", err)
-	}
+	must_no_err(t, err, "list episodes")
 	if len(episodes) != 2 {
 		t.Errorf("episodes = %d, want the untouched episode row plus the numbered interview file", len(episodes))
 	}
 	extras, err := store.List_versions_for_entry(ctx, series_id)
-	if err != nil {
-		t.Fatalf("list extra versions: %v", err)
-	}
+	must_no_err(t, err, "list extra versions")
 	if len(extras) != 0 {
 		t.Errorf("extras = %d, want the interview file numbered as an episode", len(extras))
 	}

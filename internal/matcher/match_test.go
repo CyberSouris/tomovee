@@ -700,7 +700,7 @@ type query_metadata struct {
 	queries []string
 }
 
-func (f *query_metadata) Search_movie(_ context.Context, _ string, _ int) ([]tmdb.Movie_search_result, error) {
+func (*query_metadata) Search_movie(_ context.Context, _ string, _ int) ([]tmdb.Movie_search_result, error) {
 	return nil, nil
 }
 
@@ -712,15 +712,15 @@ func (f *query_metadata) Search_tv(_ context.Context, query string, _ int) ([]tm
 	return nil, nil
 }
 
-func (f *query_metadata) Movie_details(context.Context, int) (*tmdb.Movie_details, error) {
+func (*query_metadata) Movie_details(context.Context, int) (*tmdb.Movie_details, error) {
 	return nil, nil
 }
 
-func (f *query_metadata) Tv_details(_ context.Context, id int) (*tmdb.Tv_details, error) {
+func (*query_metadata) Tv_details(_ context.Context, id int) (*tmdb.Tv_details, error) {
 	return &tmdb.Tv_details{Id: id, Name: "Show Extended", First_air_date: "1999-09-01"}, nil
 }
 
-func (f *query_metadata) Find_by_imdb(context.Context, string) (*tmdb.Find_result, error) {
+func (*query_metadata) Find_by_imdb(context.Context, string) (*tmdb.Find_result, error) {
 	return &tmdb.Find_result{}, nil
 }
 

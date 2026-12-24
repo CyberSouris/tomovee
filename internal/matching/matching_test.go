@@ -128,40 +128,10 @@ func episode_matched(t *testing.T, store *database.Store, episode_id int64) bool
 	return false
 }
 
-func Test_run_matches_and_enriches_series(t *testing.T) {
-	service, store := new_test_service(t)
-	ctx := context.Background()
-	entry_id, _, _ := add_series(t, store)
-
-	result, err := service.Run(ctx, nil, nil)
-	if err != nil {
-		t.Fatalf("run: %v", err)
-	}
-	if result.Total != 1 || result.Matched != 1 || result.Unmatched != 0 {
-		t.Fatalf("result = %+v, want one matched", result)
-	}
-
-	entry, err := store.Get_catalog_entry(ctx, entry_id)
-	if err != nil || entry == nil {
-		t.Fatalf("get entry: %v", err)
-	}
-	if !entry.Matched || entry.Title != "Breaking Bad" ||
-		entry.Imdb_id != "tt0903747" || entry.Media_type != "series" {
-		t.Fatalf("entry = %+v, want matched series", entry)
-	}
-
-	meta, err := store.Get_series_metadata(ctx, entry_id)
-	if err != nil || meta == nil {
-		t.Fatalf("series metadata: %v, %v", meta, err)
-	}
-	if meta.First_air_date != "2008-01-20" || meta.Num_episodes != 62 {
-		t.Errorf("metadata = %+v", meta)
-	}
-
+func assert_series_episodes(ctx context.Context, t *testing.T, store *database.Store, entry_id int64) {
+	t.Helper()
 	episodes, err := store.List_episodes(ctx, entry_id)
-	if err != nil {
-		t.Fatalf("list episodes: %v", err)
-	}
+	must_no_err(t, err, "list episodes")
 	if len(episodes) != 2 {
 		t.Fatalf("episodes = %d, want 2", len(episodes))
 	}
@@ -177,6 +147,34 @@ func Test_run_matches_and_enriches_series(t *testing.T) {
 	if !episode_matched(t, store, ep2.Id) || ep2.Title != "Cat's in the Bag..." {
 		t.Errorf("episode 2 = %+v, want matched with offline title", ep2)
 	}
+}
+
+func Test_run_matches_and_enriches_series(t *testing.T) {
+	service, store := new_test_service(t)
+	ctx := context.Background()
+	entry_id, _, _ := add_series(t, store)
+
+	result, err := service.Run(ctx, nil, nil)
+	must_no_err(t, err, "run")
+	if result.Total != 1 || result.Matched != 1 || result.Unmatched != 0 {
+		t.Fatalf("result = %+v, want one matched", result)
+	}
+
+	entry := store_entry(t, store, entry_id)
+	if !entry.Matched || entry.Title != "Breaking Bad" ||
+		entry.Imdb_id != "tt0903747" || entry.Media_type != "series" {
+		t.Fatalf("entry = %+v, want matched series", entry)
+	}
+
+	meta, err := store.Get_series_metadata(ctx, entry_id)
+	if err != nil || meta == nil {
+		t.Fatalf("series metadata: %v, %v", meta, err)
+	}
+	if meta.First_air_date != "2008-01-20" || meta.Num_episodes != 62 {
+		t.Errorf("metadata = %+v", meta)
+	}
+
+	assert_series_episodes(ctx, t, store, entry_id)
 }
 
 func Test_set_datasets_after_construction_enriches(t *testing.T) {
@@ -204,23 +202,7 @@ func Test_set_datasets_after_construction_enriches(t *testing.T) {
 		t.Fatalf("result = %+v, want one matched", result)
 	}
 
-	episodes, err := store.List_episodes(ctx, entry_id)
-	if err != nil {
-		t.Fatalf("list episodes: %v", err)
-	}
-	if len(episodes) != 2 {
-		t.Fatalf("episodes = %d, want 2", len(episodes))
-	}
-	by_number := map[int]database.Episode{}
-	for _, episode := range episodes {
-		by_number[episode.Episode_number] = episode
-	}
-	if ep1 := by_number[1]; !episode_matched(t, store, ep1.Id) || ep1.Title != "Pilot" {
-		t.Errorf("episode 1 = %+v, want matched pilot", ep1)
-	}
-	if ep2 := by_number[2]; !episode_matched(t, store, ep2.Id) || ep2.Title != "Cat's in the Bag..." {
-		t.Errorf("episode 2 = %+v, want matched with offline title", ep2)
-	}
+	assert_series_episodes(ctx, t, store, entry_id)
 }
 
 func Test_run_force_rematch_drops_unmatchable_match(t *testing.T) {
@@ -232,30 +214,22 @@ func Test_run_force_rematch_drops_unmatchable_match(t *testing.T) {
 		Imdb_id: "tt0234215", Tmdb_id: 604,
 		Poster_path: "/reloaded.jpg", Genres: []string{"Action"},
 	})
-	if err != nil {
-		t.Fatalf("upsert entry: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert entry")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: id, File_path: "/media/The.Matrix.1999.mkv",
 		Size_bytes: 9000, Hash: "hash-1", Status: "matched",
-	}); err != nil {
-		t.Fatalf("save version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save version")
 
 	// The fake matcher has no movie source, so a forced rematch cannot match
 	// this entry and must drop the accepted match instead of keeping it.
 	result, err := service.Run_force_rematch(ctx, nil, nil)
-	if err != nil {
-		t.Fatalf("force rematch: %v", err)
-	}
+	must_no_err(t, err, "force rematch")
 	if result.Total != 1 || result.Matched != 0 || result.Unmatched != 1 {
 		t.Fatalf("result = %+v, want single unmatched", result)
 	}
 
-	entry, err := store.Get_catalog_entry(ctx, id)
-	if err != nil || entry == nil {
-		t.Fatalf("get entry: %v", err)
-	}
+	entry := store_entry(t, store, id)
 	if entry.Matched {
 		t.Errorf("entry matched = true, want needs_lookup")
 	}

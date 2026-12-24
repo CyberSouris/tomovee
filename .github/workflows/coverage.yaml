@@ -25,9 +25,6 @@ jobs:
     - name: Install frontend dependencies
       working-directory: internal/webui
       run: npm ci
-    - name: Install Cypress binary
-      working-directory: internal/webui
-      run: npx --no-install cypress install
     # The real-binary smoke specs scan the committed testdata/media fixtures,
     # which the daemon can only read with ffprobe on PATH.
     - name: Install ffmpeg

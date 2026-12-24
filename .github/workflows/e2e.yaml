@@ -28,9 +28,8 @@ jobs:
         working-directory: internal/webui
         run: npm ci
 
-      - name: Install Cypress binary
-        working-directory: internal/webui
-        run: npx --no-install cypress install
+      - name: Install Cypress for e2e
+        run: make install-cypress
 
       # The daemon reads the committed testdata/media fixtures with ffprobe, so
       # the smoke specs need ffmpeg on PATH; without it the scan catalogs

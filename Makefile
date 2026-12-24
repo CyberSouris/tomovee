@@ -10,7 +10,7 @@ PKG := ./cmd/tomovee
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null | sed 's/^v//' || echo unknown)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: all build cross frontend test vet fmt fmt-check clean version run e2e coverage
+.PHONY: all build cross frontend test vet fmt fmt-check clean version run install-cypress e2e coverage
 
 all: frontend build
 
@@ -37,10 +37,18 @@ version:
 frontend:
 	cd internal/webui && npm ci && npm run build
 
+# Cypress is only needed for the e2e specs, so it is installed on demand rather
+# than as part of the frontend build. --ignore-scripts keeps npm 11.16+/12 from
+# blocking the postinstall; npx cypress install then places the binary in the
+# cache explicitly on every npm version.
+CYPRESS_VERSION ?= ^16.7.0
+install-cypress:
+	cd internal/webui && npm install --no-save --ignore-scripts 'cypress@$(CYPRESS_VERSION)' && npx --no-install cypress install
+
 # End-to-end tests for the web UI. Requires Node.js, the Cypress browser
 # dependencies (Xvfb on headless machines), and a freshly built binary; runs
 # the mocked-API rendering specs and then the real-binary smoke specs.
-e2e: build
+e2e: build install-cypress
 	cd internal/webui && npm run e2e:mocked && npm run e2e:smoke
 
 # Instrumented binary and coverage scratch dirs. GOCOVERDIR flushes counter
@@ -49,7 +57,7 @@ e2e: build
 BIN_CVR := bin/tomovee-cov
 COVER_DIR := tmp/coverage
 
-coverage: $(BIN_CVR)
+coverage: $(BIN_CVR) install-cypress
 	rm -rf $(COVER_DIR) coverage.out
 	mkdir -p $(COVER_DIR)/unit $(COVER_DIR)/e2e $(COVER_DIR)/merged
 	go test -cover ./... -args -test.gocoverdir=$(abspath $(COVER_DIR)/unit)

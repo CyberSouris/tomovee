@@ -103,7 +103,7 @@ func (w *Watcher) Scan_once(ctx context.Context) error {
 		names = append(names, library.Name)
 	}
 	w.logger.Info("watch scan starting", "libraries", len(names))
-	result, err := w.run(ctx, names)
+	result, err := w.invoke_scan(ctx, names)
 	if err != nil {
 		if errors.Is(err, scan.Err_scan_in_progress) {
 			w.logger.Debug("watch scan skipped; another scan is running")
@@ -125,7 +125,7 @@ func (w *Watcher) Scan_once(ctx context.Context) error {
 	return nil
 }
 
-func (w *Watcher) run(ctx context.Context, names []string) (*scan.Result, error) {
+func (w *Watcher) invoke_scan(ctx context.Context, names []string) (*scan.Result, error) {
 	if w.run_scan != nil {
 		return w.run_scan(ctx, names)
 	}

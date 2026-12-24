@@ -132,7 +132,7 @@ func (s *Scanner) acquire_library_locks(names []string) []*sync.Mutex {
 // to this invocation only. Scans are serialized: a call blocks until any
 // in-flight scan on this Scanner finishes.
 func (s *Scanner) Run_libraries(ctx context.Context, names []string, progress func(Progress)) (*Result, error) {
-	return s.run_libraries(ctx, names, progress, false)
+	return s.scan_with_locks(ctx, names, progress, false)
 }
 
 // Force_libraries resets the catalog of the named libraries (or every library
@@ -141,10 +141,10 @@ func (s *Scanner) Run_libraries(ctx context.Context, names []string, progress fu
 // backs the WebUI's force rescan, which is used when a scanner or matcher change
 // makes the existing entries stale.
 func (s *Scanner) Force_libraries(ctx context.Context, names []string, progress func(Progress)) (*Result, error) {
-	return s.run_libraries(ctx, names, progress, true)
+	return s.scan_with_locks(ctx, names, progress, true)
 }
 
-func (s *Scanner) run_libraries(ctx context.Context, names []string, progress func(Progress), force bool) (*Result, error) {
+func (s *Scanner) scan_with_locks(ctx context.Context, names []string, progress func(Progress), force bool) (*Result, error) {
 	// Resolve the requested library names first so per-library locks can be
 	// acquired without holding the map lock during a (possibly long) scan.
 	libraries, err := s.store.List_libraries(ctx)
@@ -190,10 +190,10 @@ func (s *Scanner) run_libraries(ctx context.Context, names []string, progress fu
 		}
 	}
 
-	return s.run(ctx, names, progress)
+	return s.scan_locked(ctx, names, progress)
 }
 
-func (s *Scanner) run(ctx context.Context, names []string, progress func(Progress)) (*Result, error) {
+func (s *Scanner) scan_locked(ctx context.Context, names []string, progress func(Progress)) (*Result, error) {
 	result := &Result{}
 
 	libraries, err := s.store.List_libraries(ctx)

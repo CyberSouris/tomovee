@@ -3,16 +3,23 @@
 // so it exercises the whole import path: parsing the TSVs, filling the index, the
 // FTS table and the matcher's offline source.
 
-function wait_for_datasets(attempts = 200) {
-  return cy.request('/api/v1/settings').then((response) => {
+describe('offline IMDb datasets', () => {
+  const wait_for_datasets = (attempts = 200) => cy.request('/api/v1/settings').then((response) => {
     const status = response.body.datasets || {};
     if (status.state === 'ready' || status.state === 'error') return status;
     if (attempts <= 0) throw new Error(`datasets never settled: ${JSON.stringify(status)}`);
     return cy.wait(250).then(() => wait_for_datasets(attempts - 1));
   });
-}
 
-describe('offline IMDb datasets', () => {
+  // /api/v1/scan/status always reports the most recent scan job.
+  const wait_for_scan = (attempts = 200) => cy.request('/api/v1/scan/status').then((response) => {
+    if (response.body.job?.running) {
+      if (attempts <= 0) throw new Error('scan never finished');
+      return cy.wait(250).then(() => wait_for_scan(attempts - 1));
+    }
+    return response.body.job;
+  });
+
   let datasets = {};
 
   before(() => {
@@ -63,14 +70,3 @@ describe('offline IMDb datasets', () => {
     });
   });
 });
-
-// /api/v1/scan/status always reports the most recent scan job.
-function wait_for_scan(attempts = 200) {
-  return cy.request('/api/v1/scan/status').then((response) => {
-    if (response.body.job?.running) {
-      if (attempts <= 0) throw new Error('scan never finished');
-      return cy.wait(250).then(() => wait_for_scan(attempts - 1));
-    }
-    return response.body.job;
-  });
-}

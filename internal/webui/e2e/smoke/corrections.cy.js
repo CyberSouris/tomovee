@@ -11,22 +11,20 @@
 // can only be split out of a title that still has files in it.
 //
 
-// Ids discovered by the scan in before(), filled in as the commands settle.
-let entry_id = 0;
-let first_version = 0;
-let second_version = 0;
-let catalog_total = 0;
+describe('per-file corrections over the real API', () => {
+  // Ids discovered by the scan in before(), filled in as the commands settle.
+  let entry_id = 0;
+  let first_version = 0;
+  let second_version = 0;
+  let catalog_total = 0;
 
-function wait_for_job(attempts = 200) {
-  return cy.request('/api/v1/scan/status').then((response) => {
+  const wait_for_job = (attempts = 200) => cy.request('/api/v1/scan/status').then((response) => {
     const job = response.body.job;
     if (!job || !job.running) return job;
     if (attempts <= 0) throw new Error('the scan never finished');
     return cy.wait(250).then(() => wait_for_job(attempts - 1));
   });
-}
 
-describe('per-file corrections over the real API', () => {
   before(function () {
     cy.request({ method: 'POST', url: '/api/v1/scan', body: {} }).then((response) => {
       expect(response.status, 'the fixture media should be scannable').to.eq(202);

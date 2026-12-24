@@ -3,6 +3,16 @@
 // Archive one so the catalog the correction specs built stays untouched.
 
 describe('settings and libraries', () => {
+  // /api/v1/match/status always reports the most recent matching job.
+  const wait_for_match = (attempts = 400) => cy.request('/api/v1/match/status').then((response) => {
+    const job = response.body.job;
+    if (job?.running) {
+      if (attempts <= 0) throw new Error('matching never finished');
+      return cy.wait(250).then(() => wait_for_match(attempts - 1));
+    }
+    return job;
+  });
+
   it('reports the effective settings and both fixture libraries', () => {
     cy.request('/api/v1/settings').then((response) => {
       expect(response.status).to.eq(200);
@@ -139,15 +149,3 @@ describe('settings and libraries', () => {
     });
   });
 });
-
-// /api/v1/match/status always reports the most recent matching job.
-function wait_for_match(attempts = 400) {
-  return cy.request('/api/v1/match/status').then((response) => {
-    const job = response.body.job;
-    if (job?.running) {
-      if (attempts <= 0) throw new Error('matching never finished');
-      return cy.wait(250).then(() => wait_for_match(attempts - 1));
-    }
-    return job;
-  });
-}

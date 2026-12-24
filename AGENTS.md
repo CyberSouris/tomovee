@@ -17,6 +17,32 @@ change done. These are the checks that have bitten us:
   `internal/matching/matching_more_test.go` (or an equivalent package-local
   helper) so each setup step costs no branch. Extract setup/assertion helpers
   instead of adding more `if`/`||` decisions to an already long test.
+- **GO-W4001 (`filepath.Join`):** don't pass slash-containing literals such as
+  `"/xdg/config"` or `"/tmp/data"` as arguments; in tests use
+  `filepath.FromSlash("/xdg/config/tomovee/config.yaml")` instead.
+- **RVV-B0012 (unused parameter):** name unused handler parameters `_`, e.g.
+  `func (s *Server) handle_x_cancel(w http.ResponseWriter, _ *http.Request)`.
+- **RVV-B0001 (case-only name collisions):** don't give a private helper the
+  same name as an exported method differing only by capitalization (`Run` vs
+  `run`, `Run_libraries` vs `run_libraries`); pick a descriptive name instead.
+- **RVV-A0002 (`context.Context` first):** put `ctx context.Context` first even
+  in package-private helpers and test helpers (`save_file(ctx, t, store, ...)`).
+
+The issues page can lag HEAD by one or more commits (an analysis run from
+before the latest commit still lists issues that have since been fixed), so
+always verify each occurrence in the working tree before editing.
+
+## DeepSource JavaScript/Cypress analyzer
+
+- **JS-0067 (global scope):** Cypress `.cy.js` specs are scripts, not modules;
+  declare polling helpers and shared state *inside* `describe(...)` as `const`
+  /`let` rather than at top level.
+- **JS-0241 (callbacks):** prefer arrow functions for Cypress hooks (`before(() => { ... })`)
+  when the hook doesn't use `this`.
+- **JS-0833 (syntax error on `import`/`export`):** false positive. DeepSource's
+  JS analyzer is configured for `commonjs`, while `internal/webui/package.json`
+  declares `"type": "module"`; `node --check` and `npm run build` pass on all
+  flagged files. Don't rewrite ES modules to silence it.
 
 ## Checks before finishing
 
@@ -26,6 +52,9 @@ go test ./...
 go vet ./...
 test -z "$(gofmt -l .)"
 ```
+
+`gofmt -l .` also descends into gitignored `tmp/_gomod` (unformatted vendored
+deps); check `gofmt -l cmd internal` for our own code.
 
 CI also runs `golangci-lint` v2.13.2 (`.github/workflows/lint.yaml`); it isn't
 installed locally, so don't claim it passed unless you actually ran that version.

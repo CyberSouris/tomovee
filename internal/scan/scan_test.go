@@ -50,6 +50,13 @@ func new_test_scanner(t *testing.T, store *database.Store, dir string) *Scanner 
 	return s
 }
 
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
 func write_file(t *testing.T, dir, name string, size int) string {
 	t.Helper()
 	path := filepath.Join(dir, name)
@@ -327,7 +334,7 @@ func Test_force_libraries_rebuilds_catalog(t *testing.T) {
 	s := new_test_scanner(t, store, dir)
 
 	if _, err := s.Run(ctx); err != nil {
-		t.Fatalf("first run: %v", err)
+		must_no_err(t, err, "first run")
 	}
 	entries, _ := store.List_catalog_entries(ctx, database.Catalog_filter{})
 	if len(entries) != 1 {
@@ -335,24 +342,23 @@ func Test_force_libraries_rebuilds_catalog(t *testing.T) {
 	}
 	stale_id := entries[0].Id
 	if err := store.Set_entry_files_status(ctx, stale_id, "matched"); err != nil {
-		t.Fatalf("mark matched: %v", err)
+		must_no_err(t, err, "mark matched")
 	}
 
 	// A plain rescan skips the unchanged file and keeps the match.
-	if result, err := s.Run(ctx); err != nil {
-		t.Fatalf("second run: %v", err)
-	} else if result.Skipped != 1 || result.New != 0 {
+	result, err := s.Run(ctx)
+	must_no_err(t, err, "second run")
+	if result.Skipped != 1 || result.New != 0 {
 		t.Fatalf("plain rescan = %+v, want 1 skipped and 0 new", result)
 	}
-	if entry, _ := store.Get_catalog_entry(ctx, stale_id); entry == nil || !entry.Matched {
+	entry, _ := store.Get_catalog_entry(ctx, stale_id)
+	if entry == nil || !entry.Matched {
 		t.Fatalf("plain rescan dropped the match: %+v", entry)
 	}
 
 	// The force rescan drops the derived catalog and rebuilds it from the files.
-	result, err := s.Force_libraries(ctx, nil, nil)
-	if err != nil {
-		t.Fatalf("force run: %v", err)
-	}
+	result, err = s.Force_libraries(ctx, nil, nil)
+	must_no_err(t, err, "force run")
 	if result.New != 1 || result.Skipped != 0 {
 		t.Fatalf("force run = %+v, want 1 new and 0 skipped", result)
 	}

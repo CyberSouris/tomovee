@@ -12,21 +12,28 @@ import (
 // so the settings page can autocomplete library paths. An empty query lists
 // the root; an unterminated segment filters its parent's subdirectories.
 func (*Server) handle_path_complete(w http.ResponseWriter, r *http.Request) {
-	query := strings.TrimSpace(r.URL.Query().Get("q"))
+	dir, prefix := path_complete_target(r.URL.Query().Get("q"))
+	outs := path_complete_suggestions(dir, prefix)
+	write_json(w, http.StatusOK, map[string]any{"paths": outs})
+}
+
+func path_complete_target(raw string) (dir, prefix string) {
+	query := strings.TrimSpace(raw)
 	if query == "" {
 		query = "/"
 	}
 	if !strings.HasPrefix(query, "/") {
 		query = "/" + query
 	}
-
-	dir := filepath.Clean(query)
-	prefix := ""
+	dir = filepath.Clean(query)
 	if !strings.HasSuffix(query, "/") {
 		dir = filepath.Dir(dir)
 		prefix = filepath.Base(filepath.Clean(query))
 	}
+	return dir, prefix
+}
 
+func path_complete_suggestions(dir, prefix string) []string {
 	seen := make(map[string]bool)
 	var outs []string
 	add := func(path string) {
@@ -65,5 +72,5 @@ func (*Server) handle_path_complete(w http.ResponseWriter, r *http.Request) {
 	if outs == nil {
 		outs = []string{}
 	}
-	write_json(w, http.StatusOK, map[string]any{"paths": outs})
+	return outs
 }

@@ -450,20 +450,8 @@ func Test_open_single_file_builds_sidecar_index(t *testing.T) {
 	}
 }
 
-func Test_open_with_progress_reports_build_stages(t *testing.T) {
-	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "title.basics.tsv"), []byte(test_tsv), 0o644); err != nil {
-		t.Fatalf("write: %v", err)
-	}
-
-	var events []Build_progress
-	index, err := Open_with_progress(dir, nil, func(p Build_progress) {
-		events = append(events, p)
-	})
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-
+func assert_build_events(t *testing.T, events []Build_progress) {
+	t.Helper()
 	var got_stale, got_import, got_ready, got_basics_done bool
 	for _, p := range events {
 		switch p.Step {
@@ -486,6 +474,22 @@ func Test_open_with_progress_reports_build_stages(t *testing.T) {
 	if !got_stale || !got_import || !got_basics_done || !got_ready {
 		t.Errorf("events = %+v, want stale/import/ready with basics done", events)
 	}
+}
+
+func Test_open_with_progress_reports_build_stages(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "title.basics.tsv"), []byte(test_tsv), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+
+	var events []Build_progress
+	index, err := Open_with_progress(dir, nil, func(p Build_progress) {
+		events = append(events, p)
+	})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	assert_build_events(t, events)
 
 	_ = index.Close()
 

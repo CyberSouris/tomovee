@@ -239,7 +239,7 @@ func Test_validate_allows_empty_libraries(t *testing.T) {
 
 func Test_default_config_path_prefers_xdg_config_home(t *testing.T) {
 	t.Setenv("XDG_CONFIG_HOME", "/xdg/config")
-	if got := Default_config_path(); got != filepath.Join("/xdg/config", "tomovee", "config.yaml") {
+	if got := Default_config_path(); got != filepath.FromSlash("/xdg/config/tomovee/config.yaml") {
 		t.Errorf("Default_config_path() = %q, want the XDG location", got)
 	}
 	// An empty value is no value at all, so the home directory is used.
@@ -259,7 +259,7 @@ func Test_default_config_path_prefers_xdg_config_home(t *testing.T) {
 
 func Test_user_data_dir_prefers_xdg_data_home(t *testing.T) {
 	t.Setenv("XDG_DATA_HOME", "/xdg/data")
-	if got := user_data_dir(); got != filepath.Join("/xdg/data", "tomovee") {
+	if got := user_data_dir(); got != filepath.FromSlash("/xdg/data/tomovee") {
 		t.Errorf("user_data_dir() = %q, want the XDG location", got)
 	}
 	t.Setenv("XDG_DATA_HOME", "")

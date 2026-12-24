@@ -274,7 +274,7 @@ func Test_datasets_default_directory_under_database_path(t *testing.T) {
 	if resp.Code != http.StatusAccepted {
 		t.Fatalf("start status = %d: %s", resp.Code, resp.Body)
 	}
-	want := filepath.Join("/tmp/data", "imdb_datasets", imdb_datasets.Index_db_name)
+	want := filepath.FromSlash("/tmp/data/imdb_datasets/" + imdb_datasets.Index_db_name)
 	select {
 	case index_db_path := <-streamed:
 		if index_db_path != want {

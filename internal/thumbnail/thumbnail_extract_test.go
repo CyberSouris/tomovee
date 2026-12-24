@@ -19,7 +19,7 @@ func Test_is_local(t *testing.T) {
 }
 
 func Test_local_path(t *testing.T) {
-	if got, want := Local_path("/dir", 42), filepath.Join("/dir", "42"+Frame_suffix+".jpg"); got != want {
+	if got, want := Local_path("/dir", 42), filepath.FromSlash("/dir/42"+Frame_suffix+".jpg"); got != want {
 		t.Errorf("Local_path = %q, want %q", got, want)
 	}
 }

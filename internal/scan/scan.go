@@ -381,7 +381,7 @@ func (s *Scanner) process_file(ctx context.Context, library database.Library, ro
 	s.report_file(progress, result, file.Path)
 }
 
-func (s *Scanner) report_file(progress func(Progress), result *Result, path string) {
+func (*Scanner) report_file(progress func(Progress), result *Result, path string) {
 	if progress == nil {
 		return
 	}

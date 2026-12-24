@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -171,6 +172,13 @@ func new_test_server_with(t *testing.T, metadata matcher.Metadata_source, offlin
 	return server, store
 }
 
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
+	}
+}
+
 func do_request(t *testing.T, server *Server, method, target, body string) *httptest.ResponseRecorder {
 	t.Helper()
 	var reader io.Reader
@@ -273,6 +281,29 @@ func Test_catalog_list_and_detail(t *testing.T) {
 	}
 }
 
+func assert_category_folders(t *testing.T, categories []category_item) {
+	t.Helper()
+	type folder struct {
+		kind, value, name string
+		count             int
+	}
+	got := make([]folder, 0, len(categories))
+	for _, c := range categories {
+		got = append(got, folder{c.Kind, c.Value, c.Name, c.Count})
+	}
+	// The two artificial media-type folders come first, then the genres by
+	// descending count.
+	want := []folder{
+		{"type", "movie", "Movies", 2},
+		{"type", "series", "Series", 0},
+		{"genre", "Action", "Action", 2},
+		{"genre", "Science Fiction", "Science Fiction", 1},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("folders = %+v, want %+v", got, want)
+	}
+}
+
 func Test_categories(t *testing.T) {
 	server, store := new_test_server(t)
 	ctx := context.Background()
@@ -284,17 +315,14 @@ func Test_categories(t *testing.T) {
 		{Media_type: "movie", Title: "Needs Review"},
 	} {
 		id, err := store.Upsert_catalog_entry(ctx, entry)
-		if err != nil {
-			t.Fatalf("upsert: %v", err)
-		}
+		must_no_err(t, err, "upsert")
 		if i == 2 {
 			continue
 		}
-		if _, err := store.Save_version(ctx, database.Version{
+		_, err = store.Save_version(ctx, database.Version{
 			Catalog_entry_id: id, File_path: entry.Title + ".mkv", Size_bytes: 1000, Status: "matched",
-		}); err != nil {
-			t.Fatalf("save file: %v", err)
-		}
+		})
+		must_no_err(t, err, "save file")
 	}
 
 	response := do_request(t, server, http.MethodGet, "/api/v1/categories", "")
@@ -308,24 +336,7 @@ func Test_categories(t *testing.T) {
 	if body.Unmatched != 1 {
 		t.Errorf("unmatched = %d, want 1", body.Unmatched)
 	}
-	if len(body.Categories) != 4 {
-		t.Fatalf("categories = %+v, want 4", body.Categories)
-	}
-	// The two artificial media-type folders come first, then the genres by
-	// descending count.
-	movies, series := body.Categories[0], body.Categories[1]
-	if movies.Kind != "type" || movies.Value != "movie" || movies.Name != "Movies" || movies.Count != 2 {
-		t.Errorf("movies folder = %+v", movies)
-	}
-	if series.Kind != "type" || series.Value != "series" || series.Name != "Series" || series.Count != 0 {
-		t.Errorf("series folder = %+v", series)
-	}
-	if action := body.Categories[2]; action.Kind != "genre" || action.Value != "Action" || action.Count != 2 {
-		t.Errorf("Action folder = %+v", action)
-	}
-	if sci := body.Categories[3]; sci.Kind != "genre" || sci.Value != "Science Fiction" || sci.Count != 1 {
-		t.Errorf("Science Fiction folder = %+v", sci)
-	}
+	assert_category_folders(t, body.Categories)
 }
 
 // Test_catalog_multiple_genres_intersect pins that repeating the genre query
@@ -721,6 +732,18 @@ func Test_search_local_merge(t *testing.T) {
 	})
 }
 
+func assert_search_result_fields(t *testing.T, results []search_item) {
+	t.Helper()
+	if len(results) != 3 {
+		t.Fatalf("results = %d, want 3", len(results))
+	}
+	first := results[0]
+	if first.Tmdb_id != 603 || first.Title != "The Matrix" || first.Year != 1999 ||
+		first.Media_type != "movie" || first.Poster_url != "https://image.tmdb.org/t/p/w92/matrix.jpg" || first.Vote_average != 8.2 {
+		t.Fatalf("unexpected first result: %+v", first)
+	}
+}
+
 func Test_search_autocomplete(t *testing.T) {
 	server, _ := new_test_server(t)
 
@@ -750,14 +773,7 @@ func Test_search_autocomplete(t *testing.T) {
 	if found.Code != http.StatusOK {
 		t.Fatalf("search status = %d: %s", found.Code, found.Body)
 	}
-	if len(found_body.Results) != 3 {
-		t.Fatalf("results = %d, want 3", len(found_body.Results))
-	}
-	first := found_body.Results[0]
-	if first.Tmdb_id != 603 || first.Title != "The Matrix" || first.Year != 1999 ||
-		first.Media_type != "movie" || first.Poster_url != "https://image.tmdb.org/t/p/w92/matrix.jpg" || first.Vote_average != 8.2 {
-		t.Fatalf("unexpected first result: %+v", first)
-	}
+	assert_search_result_fields(t, found_body.Results)
 
 	tv := do_request(t, server, http.MethodGet, "/api/v1/search?q=lost&media_type=series&year=2004", "")
 	tv_body := decode[struct {
@@ -931,18 +947,13 @@ func Test_parallel_match_primary_is_stable(t *testing.T) {
 		id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 			Media_type: "movie", Title: "The Matrix", Release_year: 1999,
 		})
-		if err != nil {
-			t.Fatalf("upsert entry: %v", err)
-		}
-		if _, err := store.Save_version(ctx, database.Version{
+		must_no_err(t, err, "upsert entry")
+		_, err = store.Save_version(ctx, database.Version{
 			Catalog_entry_id: id, File_path: "/media/" + lib + "/The.Matrix.1999.mkv",
 			Size_bytes: 9000, Hash: "hash-" + lib,
-		}); err != nil {
-			t.Fatalf("save version: %v", err)
-		}
-		if err := store.Upsert_library(ctx, lib, "/media/"+lib, true); err != nil {
-			t.Fatalf("upsert %s: %v", lib, err)
-		}
+		})
+		must_no_err(t, err, "save version")
+		must_no_err(t, store.Upsert_library(ctx, lib, "/media/"+lib, true), "upsert "+lib)
 	}
 
 	start := do_request(t, server, http.MethodPost, "/api/v1/match", `{"libraries":["lib1","lib2"]}`)

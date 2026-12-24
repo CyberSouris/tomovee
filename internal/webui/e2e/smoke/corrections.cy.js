@@ -25,7 +25,7 @@ describe('per-file corrections over the real API', () => {
     return cy.wait(250).then(() => wait_for_job(attempts - 1));
   });
 
-  before(function () {
+  before(() => {
     cy.request({ method: 'POST', url: '/api/v1/scan', body: {} }).then((response) => {
       expect(response.status, 'the fixture media should be scannable').to.eq(202);
     });

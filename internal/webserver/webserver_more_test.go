@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -223,8 +224,9 @@ func Test_handle_poster_branches(t *testing.T) {
 	id := unmatched_entry_with_version(t, store)
 
 	entry, err := store.Get_catalog_entry(ctx, id)
-	if err != nil || entry == nil {
-		t.Fatalf("entry: %v", err)
+	must_no_err(t, err, "get entry")
+	if entry == nil {
+		t.Fatal("entry missing")
 	}
 
 	// No poster path yet -> 404.
@@ -242,9 +244,7 @@ func Test_handle_poster_branches(t *testing.T) {
 
 	// Remote poster path with no on-disk file falls back to a TMDB redirect.
 	entry.Poster_path = "/matrix.jpg"
-	if err := store.Update_catalog_entry(ctx, id, *entry); err != nil {
-		t.Fatalf("update poster path: %v", err)
-	}
+	must_no_err(t, store.Update_catalog_entry(ctx, id, *entry), "update poster path")
 	rec := do_request(t, server, http.MethodGet, "/api/v1/posters/"+itoa(id), "")
 	if rec.Code != http.StatusFound {
 		t.Fatalf("redirect = %d", rec.Code)
@@ -255,9 +255,7 @@ func Test_handle_poster_branches(t *testing.T) {
 
 	// A concrete file next to the poster cache dir is served directly.
 	local := server.cfg.Poster_cache_dir + "/" + poster_file_name(id, "/matrix.jpg")
-	if err := os.WriteFile(local, []byte("poster-bytes"), 0o644); err != nil {
-		t.Fatalf("write poster: %v", err)
-	}
+	must_no_err(t, os.WriteFile(local, []byte("poster-bytes"), 0o644), "write poster")
 	rec = do_request(t, server, http.MethodGet, "/api/v1/posters/"+itoa(id), "")
 	if rec.Code != 200 || rec.Body.String() != "poster-bytes" {
 		t.Errorf("cached poster = %d %q", rec.Code, rec.Body.String())
@@ -265,21 +263,15 @@ func Test_handle_poster_branches(t *testing.T) {
 
 	// Generated frame poster served from its conventional local path.
 	entry.Poster_path = thumbnail.Local_marker
-	if err := store.Update_catalog_entry(ctx, id, *entry); err != nil {
-		t.Fatalf("update: %v", err)
-	}
+	must_no_err(t, store.Update_catalog_entry(ctx, id, *entry), "update")
 	frame := thumbnail.Local_path(server.cfg.Poster_cache_dir, id)
-	if err := os.WriteFile(frame, []byte("frame"), 0o644); err != nil {
-		t.Fatalf("write frame: %v", err)
-	}
+	must_no_err(t, os.WriteFile(frame, []byte("frame"), 0o644), "write frame")
 	if rec := do_request(t, server, http.MethodGet, "/api/v1/posters/"+itoa(id), ""); rec.Code != 200 || rec.Body.String() != "frame" {
 		t.Errorf("frame poster = %d %q", rec.Code, rec.Body.String())
 	}
 
 	// Missing frame file -> 404.
-	if err := os.Remove(frame); err != nil {
-		t.Fatalf("remove frame: %v", err)
-	}
+	must_no_err(t, os.Remove(frame), "remove frame")
 	if rec := do_request(t, server, http.MethodGet, "/api/v1/posters/"+itoa(id), ""); rec.Code != 404 {
 		t.Errorf("missing frame = %d, want 404", rec.Code)
 	}
@@ -456,43 +448,31 @@ func (fake_series_offline) Search(_ context.Context, _ string, _ int, kind scann
 func Test_handle_reclassify_movie_to_series_returns_the_merged_series(t *testing.T) {
 	server, store := new_test_server_with_offline(t, fake_series_offline{})
 	ctx := context.Background()
-	if err := store.Ensure_library(ctx, "TV", t.TempDir(), true); err != nil {
-		t.Fatalf("ensure library: %v", err)
-	}
+	must_no_err(t, store.Ensure_library(ctx, "TV", t.TempDir(), true), "ensure library")
 	libraries, err := store.List_libraries(ctx)
-	if err != nil {
-		t.Fatalf("list libraries: %v", err)
-	}
+	must_no_err(t, err, "list libraries")
 	lib := libraries[0].Id
 
 	series_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "series", Title: "The Office",
 	})
-	if err != nil {
-		t.Fatalf("upsert series: %v", err)
-	}
+	must_no_err(t, err, "upsert series")
 	episode_id, err := store.Upsert_episode(ctx, database.Episode{
 		Catalog_entry_id: series_id, Season_number: 1, Episode_number: 1,
 	})
-	if err != nil {
-		t.Fatalf("upsert episode: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert episode")
+	_, err = store.Save_version(ctx, database.Version{
 		Episode_id: episode_id, Library_id: lib, File_path: "The.Office/Season 1/The.Office.S01E01.mkv", Size_bytes: 1000,
-	}); err != nil {
-		t.Fatalf("save series version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save series version")
 	movie_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
 		Media_type: "movie", Title: "Office Interviews",
 	})
-	if err != nil {
-		t.Fatalf("upsert movie: %v", err)
-	}
-	if _, err := store.Save_version(ctx, database.Version{
+	must_no_err(t, err, "upsert movie")
+	_, err = store.Save_version(ctx, database.Version{
 		Catalog_entry_id: movie_id, Library_id: lib, File_path: "The.Office/Season 1/Interviews.mkv", Size_bytes: 900,
-	}); err != nil {
-		t.Fatalf("save movie version: %v", err)
-	}
+	})
+	must_no_err(t, err, "save movie version")
 
 	rec := do_request(t, server, http.MethodPost, "/api/v1/catalog/"+itoa(movie_id)+"/reclassify", `{"media_type":"series"}`)
 	if rec.Code != 200 {
@@ -950,6 +930,25 @@ func Test_job_manager_run_sync_queued_is_fifo(t *testing.T) {
 	}
 }
 
+func assert_queued_job_completed(t *testing.T, server *Server) {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if job := server.jobs.Snapshot(); job != nil && !job.Running && job.Result != nil && job.Result.New == 2 {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("queued job never completed, snapshot = %+v", server.jobs.Snapshot())
+}
+
+func assert_run_order(t *testing.T, got, want []string) {
+	t.Helper()
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("run order = %v, want %v", got, want)
+	}
+}
+
 func Test_job_manager_start_queued_queues_behind_active_job(t *testing.T) {
 	server, _ := new_test_server(t)
 
@@ -999,29 +998,11 @@ func Test_job_manager_start_queued_queues_behind_active_job(t *testing.T) {
 		t.Fatal("queued job never started after the active job finished")
 	}
 
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		if job := server.jobs.Snapshot(); job != nil && !job.Running && job.Result != nil && job.Result.New == 2 {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if job := server.jobs.Snapshot(); job == nil || job.Running || job.Result == nil || job.Result.New != 2 {
-		t.Fatalf("queued job never completed, snapshot = %+v", job)
-	}
+	assert_queued_job_completed(t, server)
 
 	mu.Lock()
 	defer mu.Unlock()
-	want := []string{"run-one", "run-two"}
-	if len(order) != len(want) {
-		t.Fatalf("run order = %v, want %v", order, want)
-	}
-	for i := range want {
-		if order[i] != want[i] {
-			t.Errorf("run order = %v, want %v", order, want)
-			break
-		}
-	}
+	assert_run_order(t, order, []string{"run-one", "run-two"})
 }
 
 func Test_handle_version_split_into_movie(t *testing.T) {

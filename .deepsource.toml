@@ -1,0 +1,22 @@
+version = 1
+
+exclude_patterns = [
+  "bin/**",
+  "internal/webui/dist/**",
+]
+
+test_patterns = [
+  "**/*_test.go",
+]
+
+[[analyzers]]
+name = "go"
+enabled = true
+
+[[analyzers]]
+name = "javascript"
+enabled = true
+
+  [analyzers.meta]
+  module_system = "es-modules"
+  environment = ["nodejs", "browser", "cypress"]

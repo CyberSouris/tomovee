@@ -42,7 +42,9 @@ always verify each occurrence in the working tree before editing.
 - **JS-0833 (syntax error on `import`/`export`):** false positive. DeepSource's
   JS analyzer is configured for `commonjs`, while `internal/webui/package.json`
   declares `"type": "module"`; `node --check` and `npm run build` pass on all
-  flagged files. Don't rewrite ES modules to silence it.
+  flagged files. Don't rewrite ES modules to silence it. The fix is the
+  repo-level `.deepsource.toml`, which sets the JavaScript analyzer's
+  `module_system` to `es-modules`.
 
 ## Checks before finishing
 

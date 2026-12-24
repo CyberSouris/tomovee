@@ -29,6 +29,16 @@ func mem_store(t *testing.T) *database.Store {
 	return database.New_store(d)
 }
 
+func assert_settings_echoed(t *testing.T, body settings_response) {
+	t.Helper()
+	if body.Tmdb_key != "tmdb-2" || body.Opensubtitles_api_key != "os-2" || body.Opensubtitles_username != "user2" || body.Opensubtitles_password != "pass2" {
+		t.Fatalf("settings not echoed back: %+v", body)
+	}
+	if body.Imdb_datasets_path != "/data/imdb" || !body.Tmdb_configured || !body.Opensubtitles_configured {
+		t.Fatalf("expected configured sources: %+v", body)
+	}
+}
+
 func Test_settings_override_persisted_and_read_back(t *testing.T) {
 	server, store := new_test_server(t)
 	ctx := context.Background()
@@ -38,13 +48,7 @@ func Test_settings_override_persisted_and_read_back(t *testing.T) {
 	if put.Code != http.StatusOK {
 		t.Fatalf("put status = %d: %s", put.Code, put.Body)
 	}
-	body := decode[settings_response](t, put)
-	if body.Tmdb_key != "tmdb-2" || body.Opensubtitles_api_key != "os-2" || body.Opensubtitles_username != "user2" || body.Opensubtitles_password != "pass2" {
-		t.Fatalf("settings not echoed back: %+v", body)
-	}
-	if body.Imdb_datasets_path != "/data/imdb" || !body.Tmdb_configured || !body.Opensubtitles_configured {
-		t.Fatalf("expected configured sources: %+v", body)
-	}
+	assert_settings_echoed(t, decode[settings_response](t, put))
 
 	// Values persist in the config table and survive a fresh read.
 	get := do_request(t, server, http.MethodGet, "/api/v1/settings", "")

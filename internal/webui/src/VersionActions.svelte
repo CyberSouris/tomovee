@@ -1,16 +1,17 @@
 <script>
-  import { createEventDispatcher } from 'svelte';
+  let {
+    version,
+    series = false,
+    playing = false,
+    busy = false,
+    onplay,
+    onsplit,
+    onassign,
+  } = $props();
 
-  export let version;
-  export let series = false;
-  export let playing = false;
-  export let busy = false;
-
-  const dispatch = createEventDispatcher();
-
-  let open = false;
-  let season = '1';
-  let episode = '';
+  let open = $state(false);
+  let season = $state('1');
+  let episode = $state('');
 
   function file_name(file) {
     return (file.file_path || 'video').split('/').pop();
@@ -24,7 +25,7 @@
     const season_number = Number(season);
     const episode_number = Number(episode);
     if (!(season_number >= 0) || !(episode_number >= 1)) return;
-    dispatch('assign', { version, season: season_number, episode: episode_number });
+    onassign?.({ version, season: season_number, episode: episode_number });
     open = false;
   }
 
@@ -35,15 +36,15 @@
 
 <div class="actions">
   <div class="row">
-    <button class="secondary" on:click={() => dispatch('play', version)} disabled={busy}>
+    <button class="secondary" onclick={() => onplay?.(version)} disabled={busy}>
       {playing ? 'Playing…' : 'Play'}
     </button>
     <a class="download" href={version.file_url} download={file_name(version)}>Download</a>
-    <button class="secondary" on:click={() => dispatch('split', version)} disabled={busy}>
+    <button class="secondary" onclick={() => onsplit?.(version)} disabled={busy}>
       Split
     </button>
     {#if series}
-      <button class="secondary" on:click={toggle} disabled={busy}>
+      <button class="secondary" onclick={toggle} disabled={busy}>
         {open ? 'Cancel' : 'Episode…'}
       </button>
     {/if}
@@ -57,7 +58,7 @@
         aria-label="Season"
         placeholder="S"
         bind:value={season}
-        on:keydown={enter}
+        onkeydown={enter}
         disabled={busy}
       />
       <input
@@ -67,10 +68,10 @@
         aria-label="Episode"
         placeholder="E"
         bind:value={episode}
-        on:keydown={enter}
+        onkeydown={enter}
         disabled={busy}
       />
-      <button class="secondary" on:click={submit} disabled={busy || !(Number(episode) >= 1)}>
+      <button class="secondary" onclick={submit} disabled={busy || !(Number(episode) >= 1)}>
         Set episode
       </button>
     </div>

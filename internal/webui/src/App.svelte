@@ -14,10 +14,10 @@
     return { name: name || 'browse', param: rest.join('/') };
   }
 
-  let route = parse_hash();
-  let background = null;
+  let route = $state(parse_hash());
+  let background = $state(null);
   let previous = null;
-  let notices = [];
+  let notices = $state([]);
   let notice_seq = 0;
 
   function add_notice(notice) {
@@ -103,30 +103,34 @@
     ['settings', 'Settings'],
   ];
 
-  $: active_tasks = background ? tasks(background).filter((t) => t.active) : [];
-  $: active_task = active_tasks[0] || null;
-  $: active_percent = active_task ? active_task.percent() : 0;
-  $: active_label = active_task ? active_task.label : '';
-  $: extra_tasks = active_tasks.length - 1;
+  let active_tasks = $derived(background ? tasks(background).filter((t) => t.active) : []);
+  let active_task = $derived(active_tasks[0] || null);
+  let active_percent = $derived(active_task ? active_task.percent() : 0);
+  let active_label = $derived(active_task ? active_task.label : '');
+  let extra_tasks = $derived(active_tasks.length - 1);
 
   // Dismissing hides the running-job toast; it reappears automatically once a
   // new background task starts (the current set of tasks is only compared so a
   // task that begins while another still runs is not missed).
-  let dismissed = false;
+  let dismissed = $state(false);
   let dismissed_key = '';
-  let expanded = false;
-  $: task_key = active_tasks
-    .map((t) => t.name)
-    .sort()
-    .join(',');
-  $: if (task_key !== dismissed_key) {
-    dismissed = false;
-    dismissed_key = task_key;
-    expanded = false;
-  }
-  $: if (active_tasks.length <= 1) {
-    expanded = false;
-  }
+  let expanded = $state(false);
+  let task_key = $derived(
+    active_tasks
+      .map((t) => t.name)
+      .sort()
+      .join(','),
+  );
+  $effect(() => {
+    if (task_key !== dismissed_key) {
+      dismissed = false;
+      dismissed_key = task_key;
+      expanded = false;
+    }
+    if (active_tasks.length <= 1) {
+      expanded = false;
+    }
+  });
 
   function go_task(task) {
     if (!task) return;
@@ -219,7 +223,7 @@
 <div class="toast-stack">
   {#if active_task && !dismissed}
     <div class="notification" role="status" aria-live="polite">
-      <button class="notif-main" on:click={() => go_task(active_task)} title={active_label}>
+      <button class="notif-main" onclick={() => go_task(active_task)} title={active_label}>
         <span class="notif-dot" aria-hidden="true"></span>
         <span class="notif-label">{active_label}</span>
         {#if extra_tasks > 0}
@@ -229,8 +233,9 @@
             tabindex="0"
             aria-label="Show all background tasks"
             aria-expanded={expanded}
-            on:click|stopPropagation={() => (expanded = !expanded)}
-            on:keydown|stopPropagation={(e) => {
+            onclick={(e) => { e.stopPropagation(); expanded = !expanded; }}
+            onkeydown={(e) => {
+              e.stopPropagation();
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault();
                 expanded = !expanded;
@@ -246,7 +251,7 @@
         <ul class="notif-tasks">
           {#each active_tasks as task (task.name)}
             <li class="notif-task-row">
-              <button class="notif-task" on:click={() => { go_task(task); expanded = false; }}>
+              <button class="notif-task" onclick={() => { go_task(task); expanded = false; }}>
                 <span class="notif-dot" aria-hidden="true"></span>
                 <span class="notif-label">{task.label}</span>
                 <span class="notif-percent">{task.percent()}%</span>
@@ -255,7 +260,7 @@
                 class="notif-task-close"
                 aria-label={`Stop ${task.name}`}
                 title="Stop"
-                on:click|stopPropagation={() => cancel_task(task)}
+                onclick={(e) => { e.stopPropagation(); cancel_task(task); }}
               >
                 &times;
               </button>
@@ -264,7 +269,7 @@
         </ul>
       {/if}
       <div class="notif-bar"><div class="notif-fill" style={`width: ${active_percent}%`}></div></div>
-      <button class="notif-close" aria-label="Stop and dismiss" title="Stop and dismiss" on:click={() => { api_send('/api/v1/background/cancel', 'POST', {}).catch(() => {}); dismissed = true; }}>
+      <button class="notif-close" aria-label="Stop and dismiss" title="Stop and dismiss" onclick={() => { api_send('/api/v1/background/cancel', 'POST', {}).catch(() => {}); dismissed = true; }}>
         ×
       </button>
     </div>
@@ -272,13 +277,15 @@
 
   {#each notices as notice (notice.id)}
     <div
-      class:notification-error={notice.kind === 'error'}
-      class:notification-done={notice.kind === 'done'}
-      class="notification notice"
+      class={[
+        'notification notice',
+        notice.kind === 'error' && 'notification-error',
+        notice.kind === 'done' && 'notification-done',
+      ]}
       role="status"
       aria-live="polite"
     >
-      <button class="notif-main" on:click={() => go_notice(notice)} title="View">
+      <button class="notif-main" onclick={() => go_notice(notice)} title="View">
         <span class="notif-dot" aria-hidden="true"></span>
         <span class="notif-label">{notice.text}</span>
       </button>
@@ -286,7 +293,7 @@
         class="notif-close"
         aria-label="Dismiss notification"
         title="Dismiss"
-        on:click={() => (notices = notices.filter((n) => n.id !== notice.id))}
+        onclick={() => (notices = notices.filter((n) => n.id !== notice.id))}
       >
         ×
       </button>
@@ -301,7 +308,7 @@
   </a>
   <nav>
     {#each links as [name, label]}
-      <a class:active={route.name === name} href={'#/' + name}>{label}</a>
+      <a class={{ active: route.name === name }} href={'#/' + name}>{label}</a>
     {/each}
   </nav>
 </header>

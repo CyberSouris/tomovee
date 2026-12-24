@@ -4,25 +4,25 @@
   import TitleSearch from '../TitleSearch.svelte';
   import VersionActions from '../VersionActions.svelte';
 
-  export let id;
+  let { id } = $props();
 
-  let data = null;
-  let error = '';
-  let loading = true;
-  let search_query = '';
-  let manual_id = '';
-  let busy = false;
-  let manual_error = '';
-  let manual_ok = '';
-  let rematch_busy = false;
-  let rematch_error = '';
-  let reclassify_busy = false;
-  let reclassify_error = '';
-  let version_busy = 0;
-  let version_error = '';
-  let version_ok = '';
-  let playing = null;
-  let open_episodes = new Set();
+  let data = $state(null);
+  let error = $state('');
+  let loading = $state(true);
+  let search_query = $state('');
+  let manual_id = $state('');
+  let busy = $state(false);
+  let manual_error = $state('');
+  let manual_ok = $state('');
+  let rematch_busy = $state(false);
+  let rematch_error = $state('');
+  let reclassify_busy = $state(false);
+  let reclassify_error = $state('');
+  let version_busy = $state(0);
+  let version_error = $state('');
+  let version_ok = $state('');
+  let playing = $state(null);
+  let open_episodes = $state(new Set());
 
   async function load() {
     loading = true;
@@ -164,8 +164,7 @@
     if (body) match_body(body);
   }
 
-  function on_candidate(event) {
-    const candidate = event.detail;
+  function on_candidate(candidate) {
     const body = candidate.tmdb_id
       ? { tmdb_id: candidate.tmdb_id, media_type: candidate.media_type }
       : candidate.imdb_id
@@ -245,7 +244,7 @@
 
   <section class="manual">
     <h2>{data.entry.status === 'matched' ? 'Wrong match? Re-match' : 'Match manually'}</h2>
-    <button on:click={rematch} disabled={rematch_busy}>
+    <button onclick={rematch} disabled={rematch_busy}>
       {rematch_busy ? 'Retrying automatch…' : 'Retry automatch'}
     </button>
     {#if data.entry.candidates && data.entry.candidates.length}
@@ -253,7 +252,7 @@
       <ul class="candidates">
         {#each data.entry.candidates as candidate}
           <li>
-            <button on:click={() => pick_candidate(candidate)}>
+            <button onclick={() => pick_candidate(candidate)}>
               {candidate.title}{candidate.year ? ` (${candidate.year})` : ''}
             </button>
           </li>
@@ -264,11 +263,11 @@
 
     <p class="divider">Type is wrong?</p>
     {#if data.entry.media_type === 'series'}
-      <button class="secondary" on:click={() => reclassify('movie')} disabled={reclassify_busy}>
+      <button class="secondary" onclick={() => reclassify('movie')} disabled={reclassify_busy}>
         {reclassify_busy ? 'Reclassifying…' : 'This is a movie, not a series'}
       </button>
     {:else}
-      <button class="secondary" on:click={() => reclassify('series')} disabled={reclassify_busy}>
+      <button class="secondary" onclick={() => reclassify('series')} disabled={reclassify_busy}>
         {reclassify_busy ? 'Reclassifying…' : 'This is a series, not a movie'}
       </button>
     {/if}
@@ -284,7 +283,7 @@
       year={data.entry.release_year || ''}
       media_type={data.entry.media_type}
       placeholder="Search by title…"
-      on:select={on_candidate}
+      onselect={on_candidate}
     />
     <p class="divider">or enter a TMDB id (603) or IMDb id (tt0133093)</p>
     <div class="idrow">
@@ -292,9 +291,9 @@
         placeholder="603 or tt0133093"
         bind:value={manual_id}
         disabled={busy}
-        on:keydown={enter_match}
+        onkeydown={enter_match}
       />
-      <button on:click={match_manual} disabled={busy || !manual_id.trim()}>
+      <button onclick={match_manual} disabled={busy || !manual_id.trim()}>
         {busy ? 'Matching…' : 'Match'}
       </button>
     </div>
@@ -311,7 +310,7 @@
         <div class="episode">
           <button
             class="episode-head"
-            on:click={() => toggle_episode(episode.id)}
+            onclick={() => toggle_episode(episode.id)}
             disabled={episode.versions.length === 0}
             title={episode.versions.length === 0 ? 'No versions for this episode' : 'Show files'}
           >
@@ -358,9 +357,9 @@
                         series={data.entry.media_type === 'series'}
                         playing={playing === version}
                         busy={version_busy === version.id}
-                        on:play={(event) => (playing = playing === event.detail ? null : event.detail)}
-                        on:split={(event) => split_version(event.detail)}
-                        on:assign={assign_version}
+                        onplay={(version) => (playing = playing === version ? null : version)}
+                        onsplit={split_version}
+                        onassign={assign_version}
                       />
                     </td>
                   </tr>
@@ -386,10 +385,10 @@
     <section class="player">
       <div class="player-head">
         <strong>{file_name(playing)}</strong>
-        <button class="secondary" on:click={() => (playing = null)}>Close</button>
+        <button class="secondary" onclick={() => (playing = null)}>Close</button>
       </div>
       <!-- svelte-ignore a11y_media_has_caption -->
-      <video controls autoplay src={playing.file_url}></video>
+      <video controls autoplay muted src={playing.file_url}></video>
       <p class="muted player-note">
         Played in the browser only if the container and codecs are supported
         (MP4/H.264 works in every browser; MKV usually needs either an
@@ -433,9 +432,9 @@
                 series={data.entry.media_type === 'series'}
                 playing={playing === version}
                 busy={version_busy === version.id}
-                on:play={(event) => (playing = playing === event.detail ? null : event.detail)}
-                on:split={(event) => split_version(event.detail)}
-                on:assign={assign_version}
+                onplay={(version) => (playing = playing === version ? null : version)}
+                onsplit={split_version}
+                onassign={assign_version}
               />
             </td>
           </tr>

@@ -63,10 +63,36 @@ async function stop_server(child) {
   }
 }
 
+// Cypress 16 deprecates its bundled Electron browser. Prefer a real browser
+// when one is installed (CI images ship Chrome), while falling back to Electron
+// on machines that have none. E2E_BROWSER can override the choice.
+const browser_candidates = [
+  ['chrome', ['google-chrome', 'google-chrome-stable']],
+  ['chromium', ['chromium', 'chromium-browser']],
+  ['firefox', ['firefox']],
+];
+
+async function detect_browser() {
+  if (process.env.E2E_BROWSER) return process.env.E2E_BROWSER;
+  for (const [name, binaries] of browser_candidates) {
+    for (const binary of binaries) {
+      const available = await new Promise((resolve) => {
+        const probe = spawn(binary, ['--version'], { stdio: 'ignore' });
+        probe.on('error', () => resolve(false));
+        probe.on('close', (code) => resolve(code === 0));
+      });
+      if (available) return name;
+    }
+  }
+  return null;
+}
+
 async function cypress_run(spec, base_url) {
-  return run('npx',
-    ['--no-install', 'cypress', 'run', '--spec', spec, '--config', `baseUrl=${base_url}`],
-    { cwd: webui });
+  const browser = await detect_browser();
+  const args = ['--no-install', 'cypress', 'run'];
+  if (browser) args.push('--browser', browser);
+  args.push('--spec', spec, '--config', `baseUrl=${base_url}`);
+  return run('npx', args, { cwd: webui });
 }
 
 const node_bin = process.execPath;

@@ -1,21 +1,22 @@
 <script>
-  import { onMount, onDestroy, createEventDispatcher } from 'svelte';
+  import { onMount, onDestroy } from 'svelte';
   import { api_get } from './api.js';
 
-  export let query = '';
-  export let year = '';
-  export let media_type = '';
-  export let placeholder = 'Search by title…';
+  let {
+    query = $bindable(''),
+    year = $bindable(''),
+    media_type = '',
+    placeholder = 'Search by title…',
+    onselect,
+  } = $props();
 
-  const dispatch = createEventDispatcher();
-
-  let suggestions = [];
-  let open = false;
-  let busy = false;
-  let error = '';
-  let highlight = -1;
+  let suggestions = $state([]);
+  let open = $state(false);
+  let busy = $state(false);
+  let error = $state('');
+  let highlight = $state(-1);
   let timer;
-  let root;
+  let root = $state();
 
   function id_suggestion(q) {
     if (/^tt\d+$/i.test(q)) {
@@ -61,7 +62,7 @@
   }
 
   function choose(item) {
-    dispatch('select', {
+    onselect?.({
       tmdb_id: item.tmdb_id || 0,
       imdb_id: item.imdb_id || '',
       media_type: item.media_type || media_type,
@@ -108,8 +109,8 @@
     <input
       class="query"
       bind:value={query}
-      on:input={on_input}
-      on:keydown={on_keydown}
+      oninput={on_input}
+      onkeydown={on_keydown}
       placeholder={placeholder}
       autocomplete="off"
     />
@@ -117,8 +118,8 @@
       class="year"
       type="text"
       bind:value={year}
-      on:input={on_input}
-      on:keydown={on_keydown}
+      oninput={on_input}
+      onkeydown={on_keydown}
       placeholder="Year"
       autocomplete="off"
     />
@@ -127,15 +128,14 @@
   {#if error}<p class="note error">{error}</p>{/if}
 
   {#if open && suggestions.length > 0}
-<ul class="list">
+    <ul class="list">
         {#each suggestions as item, i (item.tmdb_id + '|' + item.imdb_id)}
           <li>
             <button
               type="button"
-              class="option"
-              class:active={i === highlight}
-              on:mouseenter={() => (highlight = i)}
-              on:click={() => choose(item)}
+              class={['option', i === highlight && 'active']}
+              onmouseenter={() => (highlight = i)}
+              onclick={() => choose(item)}
             >
               {#if item.poster_url}
                 <img src={item.poster_url} alt="" loading="lazy" />

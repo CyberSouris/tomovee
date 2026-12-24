@@ -4,21 +4,21 @@
 
   const PAGE = 100;
 
-  let entries = [];
-  let total = 0;
-  let offset = 0;
-  let loading = false;
-  let error = '';
+  let entries = $state([]);
+  let total = $state(0);
+  let offset = $state(0);
+  let loading = $state(false);
+  let error = $state('');
 
-  let q = '';
-  let status = '';
-  let sort = 'added';
+  let q = $state('');
+  let status = $state('');
+  let sort = $state('added');
 
-  let categories = { categories: [], unmatched: 0 };
-  let selected_genres = [];
-  let selected_type = '';
-  let libraries = [];
-  let library = '';
+  let categories = $state({ categories: [], unmatched: 0 });
+  let selected_genres = $state([]);
+  let selected_type = $state('');
+  let libraries = $state([]);
+  let library = $state('');
 
   async function load_libraries() {
     try {
@@ -123,13 +123,13 @@
 
 <section>
   <div class="toolbar">
-    <form on:submit={submit}>
+    <form onsubmit={submit}>
       <input placeholder="Search title…" bind:value={q} />
       <button type="submit" disabled={loading}>Search</button>
     </form>
     <label class="toolbar-field">
       <span class="muted">Library</span>
-      <select bind:value={library} on:change={() => load(true)}>
+      <select bind:value={library} onchange={() => load(true)}>
         <option value="">All libraries</option>
         {#each libraries as lib}
           <option value={lib.name}>{lib.name}</option>
@@ -138,7 +138,7 @@
     </label>
     <label class="toolbar-field">
       <span class="muted">Status</span>
-      <select bind:value={status} on:change={() => load(true)}>
+      <select bind:value={status} onchange={() => load(true)}>
         <option value="">Any status</option>
         <option value="matched">Matched</option>
         <option value="needs_lookup">Needs lookup</option>
@@ -146,17 +146,17 @@
     </label>
     <label class="toolbar-field">
       <span class="muted">Sort</span>
-      <select bind:value={sort} on:change={() => load(true)}>
+      <select bind:value={sort} onchange={() => load(true)}>
         <option value="added">Recently added</option>
         <option value="title">Title</option>
         <option value="year">Year</option>
       </select>
     </label>
-    <button type="button" class="chip" class:active-chip={status === 'needs_lookup'} on:click={toggle_unmatched}>
+    <button type="button" class={['chip', status === 'needs_lookup' && 'active-chip']} onclick={toggle_unmatched}>
       Unmatched ({categories.unmatched})
     </button>
     {#if selected_genres.length || selected_type}
-      <button type="button" class="chip" on:click={clear_categories}>Clear categories</button>
+      <button type="button" class="chip" onclick={clear_categories}>Clear categories</button>
     {/if}
   </div>
 
@@ -164,12 +164,12 @@
     <div class="selection">
       <span class="muted">Filtered by</span>
       {#if selected_type}
-        <button type="button" class="pill" on:click={remove_type}>
+        <button type="button" class="pill" onclick={remove_type}>
           {selected_type === 'movie' ? 'Movies' : 'Series'} <span aria-hidden="true">×</span>
         </button>
       {/if}
       {#each selected_genres as name (name)}
-        <button type="button" class="pill" on:click={() => remove_genre(name)}>
+        <button type="button" class="pill" onclick={() => remove_genre(name)}>
           {name} <span aria-hidden="true">×</span>
         </button>
       {/each}
@@ -183,7 +183,7 @@
         <button
           type="button"
           class="folder"
-          on:click={() => toggle_category(cat)}
+          onclick={() => toggle_category(cat)}
         >
           <span class="folder-stack" aria-hidden="true">
             <span class="sheet sheet-1"></span>
@@ -239,7 +239,7 @@
 
   {#if entries.length < total}
     <p class="more">
-      <button on:click={() => load(false)} disabled={loading}>Load more</button>
+      <button onclick={() => load(false)} disabled={loading}>Load more</button>
     </p>
   {/if}
 </section>

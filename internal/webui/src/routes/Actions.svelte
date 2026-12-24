@@ -2,28 +2,28 @@
   import { onMount, onDestroy } from 'svelte';
   import { api_get, api_send } from '../api.js';
 
-  let libraries = [];
-  let selected_set = {};
-$: selected = Object.keys(selected_set).filter((name) => selected_set[name]);
-$: all_selected = libraries.length > 0 && libraries.every((library) => selected_set[library.name]);
+  let libraries = $state([]);
+  let selected_set = $state({});
+  let selected = $derived(Object.keys(selected_set).filter((name) => selected_set[name]));
+  let all_selected = $derived(libraries.length > 0 && libraries.every((library) => selected_set[library.name]));
 
-  let scan_progress = null;
-  let scan_result = null;
-  let scan_running = false;
-  let scan_force = false;
-  let scan_error = '';
+  let scan_progress = $state(null);
+  let scan_result = $state(null);
+  let scan_running = $state(false);
+  let scan_force = $state(false);
+  let scan_error = $state('');
   let scan_source = null;
 
-  let match_progress = null;
-  let match_result = null;
-  let match_running = false;
-  let match_force = false;
-  let match_error = '';
+  let match_progress = $state(null);
+  let match_result = $state(null);
+  let match_running = $state(false);
+  let match_force = $state(false);
+  let match_error = $state('');
   let match_source = null;
 
-  let chain_match = false;
+  let chain_match = $state(false);
 
-  $: busy = scan_running || match_running;
+  let busy = $derived(scan_running || match_running);
 
   async function refresh_scan() {
     try {
@@ -240,34 +240,34 @@ $: all_selected = libraries.length > 0 && libraries.every((library) => selected_
 <section>
   {#if libraries.length}
     <div class="controls">
-      <button class="secondary" on:click={toggle_all} disabled={busy || libraries.length === 0}>
+      <button class="secondary" onclick={toggle_all} disabled={busy || libraries.length === 0}>
         {all_selected ? 'Select none' : 'Select all'}
       </button>
       <span class="spacer"></span>
-      <button on:click={() => start_match(false)} disabled={busy || selected.length === 0} title="Look up titles for entries that are not matched yet. Entries that are already matched are left alone.">
+      <button onclick={() => start_match(false)} disabled={busy || selected.length === 0} title="Look up titles for entries that are not matched yet. Entries that are already matched are left alone.">
         {match_running && !match_force ? 'Matching…' : 'Match'}
       </button>
-      <button on:click={start_force_rematch} disabled={busy || selected.length === 0} title="Drop every match found so far for the selected libraries and run the matcher over everything from scratch. Use after a matcher change.">
+      <button onclick={start_force_rematch} disabled={busy || selected.length === 0} title="Drop every match found so far for the selected libraries and run the matcher over everything from scratch. Use after a matcher change.">
         {match_running && match_force ? 'Rematching…' : 'Force rematch'}
       </button>
-      <button on:click={start_scan} disabled={busy || selected.length === 0}>
+      <button onclick={start_scan} disabled={busy || selected.length === 0}>
         {scan_running && !scan_force ? 'Scanning…' : `Scan ${selected.length === 1 ? 'library' : 'libraries'}`}
       </button>
       <button
-        on:click={start_force_scan}
+        onclick={start_force_scan}
         disabled={busy || selected.length === 0}
         title="Drop all matches and files known for the selected libraries and scan them from scratch. Use when a smart scan got it wrong."
       >
         {scan_running && scan_force ? 'Rebuilding…' : 'Force rescan'}
       </button>
-      <button on:click={start_chain} disabled={busy || selected.length === 0} title="Run a smart scan, then match any entries it added, in one go.">
+      <button onclick={start_chain} disabled={busy || selected.length === 0} title="Run a smart scan, then match any entries it added, in one go.">
         {chain_match ? 'Scan & Match…' : 'Scan & Match'}
       </button>
     </div>
     <div class="list">
       {#each libraries as library}
-        <label class="lib" class:checked={!!selected_set[library.name]}>
-          <input type="checkbox" bind:checked={selected_set[library.name]} on:change={() => { selected_set = { ...selected_set }; }} disabled={busy} />
+        <label class={['lib', !!selected_set[library.name] && 'checked']}>
+          <input type="checkbox" bind:checked={selected_set[library.name]} onchange={() => { selected_set = { ...selected_set }; }} disabled={busy} />
           <span class="name">{library.name}</span>
           <span class="path muted">{library.path}</span>
           {#if library.enabled}<span class="badge">watched</span>{/if}

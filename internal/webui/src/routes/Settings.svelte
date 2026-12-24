@@ -2,18 +2,18 @@
   import { onMount } from 'svelte';
   import { api_get, api_send } from '../api.js';
 
-  let settings = null;
-  let error = '';
-  let saving = false;
-  let reloading = false;
-  let reload_message = '';
-  let saved = false;
-  let downloading = false;
-  let download_message = '';
-  let prune_message = '';
-  let new_name = '';
-  let new_path = '';
-  let path_options = [];
+  let settings = $state(null);
+  let error = $state('');
+  let saving = $state(false);
+  let reloading = $state(false);
+  let reload_message = $state('');
+  let saved = $state(false);
+  let downloading = $state(false);
+  let download_message = $state('');
+  let prune_message = $state('');
+  let new_name = $state('');
+  let new_path = $state('');
+  let path_options = $state([]);
   let path_timer = null;
 
   async function load() {
@@ -254,7 +254,7 @@
       <p class="good">The local IMDb index is ready.</p>
     {/if}
     <p>
-      <button on:click={download_datasets} disabled={downloading || building()}>
+      <button onclick={download_datasets} disabled={downloading || building()}>
         {building() ? 'Importing / building…' : 'Download and import IMDb datasets'}
       </button>
       {#if download_message}<span class="good"> {download_message}</span>{/if}
@@ -267,15 +267,15 @@
     <h2>APIs</h2>
     <p>
       TMDB:
-      <span class:good={settings.tmdb_configured} class:bad={!settings.tmdb_configured}>
+      <span class={{ good: settings.tmdb_configured, bad: !settings.tmdb_configured }}>
         {settings.tmdb_configured ? 'configured' : 'not configured'}
       </span>
       · OpenSubtitles:
-      <span class:good={settings.opensubtitles_configured} class:bad={!settings.opensubtitles_configured}>
+      <span class={{ good: settings.opensubtitles_configured, bad: !settings.opensubtitles_configured }}>
         {settings.opensubtitles_configured ? 'configured' : 'not configured'}
       </span>
       · Matching:
-      <span class:good={settings.matching_ready} class:bad={!settings.matching_ready}>
+      <span class={{ good: settings.matching_ready, bad: !settings.matching_ready }}>
         {settings.matching_ready ? 'ready' : 'not ready'}
       </span>
     </p>
@@ -296,7 +296,7 @@
       </li>
     </ul>
     <p>
-      <button class="secondary" on:click={reload_sources} disabled={reloading}>
+      <button class="secondary" onclick={reload_sources} disabled={reloading}>
         {reloading ? 'Reloading…' : 'Reload sources'}
       </button>
       {#if reload_message}<span class="good"> {reload_message}</span>{/if}
@@ -318,10 +318,10 @@
             <tr>
               <td>{library.name}</td>
               <td>{library.path}</td>
-              <td><input type="checkbox" bind:checked={library.enabled} on:change={() => maybe_scan(library)} /></td>
+              <td><input type="checkbox" bind:checked={library.enabled} onchange={() => maybe_scan(library)} /></td>
               <td class="muted">{library.last_scan || '—'}</td>
               <td class="actions">
-                <button class="remove" on:click={() => remove_library(library.name)} aria-label={`Remove ${library.name}`}>Remove</button>
+                <button class="remove" onclick={() => remove_library(library.name)} aria-label={`Remove ${library.name}`}>Remove</button>
               </td>
             </tr>
           {/each}
@@ -332,14 +332,14 @@
     {/if}
 
     <div class="add-library">
-      <input type="text" placeholder="Name" bind:value={new_name} on:keydown={enter_add} />
-      <input type="text" placeholder="/path/to/movies" bind:value={new_path} on:keydown={enter_add} on:input={on_path_input} list="path-options" />
+      <input type="text" placeholder="Name" bind:value={new_name} onkeydown={enter_add} />
+      <input type="text" placeholder="/path/to/movies" bind:value={new_path} onkeydown={enter_add} oninput={on_path_input} list="path-options" />
       <datalist id="path-options">
         {#each path_options as option}
           <option value={option}></option>
         {/each}
       </datalist>
-      <button class="secondary" on:click={add_library} disabled={!new_name.trim() || !new_path.trim()}>
+      <button class="secondary" onclick={add_library} disabled={!new_name.trim() || !new_path.trim()}>
         Add library
       </button>
     </div>
@@ -350,14 +350,14 @@
     </p>
 
     <p>
-      <button on:click={save} disabled={saving}>Save</button>
+      <button onclick={save} disabled={saving}>Save</button>
       {#if saved}<span class="good"> Saved.</span>{/if}
     </p>
 
     <h2>Poster cache</h2>
     <p class="muted">Remove cached images that no longer belong to a catalogue entry.</p>
     <p>
-      <button class="secondary" on:click={prune}>Prune poster cache</button>
+      <button class="secondary" onclick={prune}>Prune poster cache</button>
       {#if prune_message}<span class="good"> {prune_message}</span>{/if}
     </p>
   {/if}

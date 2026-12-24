@@ -5,14 +5,14 @@
 
   const PAGE = 100;
 
-  let entries = [];
-  let total = 0;
-  let offset = 0;
-  let error = '';
-  let loading = true;
-  let busy = 0;
-  let row_error = '';
-  let inputs = {};
+  let entries = $state([]);
+  let total = $state(0);
+  let offset = $state(0);
+  let error = $state('');
+  let loading = $state(true);
+  let busy = $state(0);
+  let row_error = $state('');
+  let inputs = $state({});
 
   async function load(reset = false) {
     if (reset) {
@@ -55,8 +55,7 @@
       : { tmdb_id: Number(value), media_type: entry.media_type });
   }
 
-  function match_candidate(entry, event) {
-    const candidate = event.detail;
+  function match_candidate(entry, candidate) {
     const body = candidate.tmdb_id
       ? { tmdb_id: candidate.tmdb_id, media_type: candidate.media_type }
       : candidate.imdb_id
@@ -112,14 +111,14 @@
                 year={entry.release_year || ''}
                 media_type={entry.media_type}
                 placeholder="Search title…"
-                on:select={(event) => match_candidate(entry, event)}
+                onselect={(candidate) => match_candidate(entry, candidate)}
               />
               {#if entry.candidates && entry.candidates.length}
                 <p class="chooser-label">Suggestions:</p>
                 <ul class="chooser">
                   {#each entry.candidates as candidate}
                     <li>
-                      <button on:click={() => pick(entry, candidate)} disabled={busy === entry.id}>
+                      <button onclick={() => pick(entry, candidate)} disabled={busy === entry.id}>
                         {candidate.title}{candidate.year ? ` (${candidate.year})` : ''}
                       </button>
                     </li>
@@ -128,7 +127,7 @@
               {/if}
             </td>
             <td>
-              <button on:click={() => match(entry)} disabled={busy === entry.id}>Match</button>
+              <button onclick={() => match(entry)} disabled={busy === entry.id}>Match</button>
             </td>
           </tr>
         {/each}
@@ -136,7 +135,7 @@
     </table>
     {#if entries.length < total}
       <p class="more">
-        <button on:click={() => load(false)} disabled={loading}>Load more</button>
+        <button onclick={() => load(false)} disabled={loading}>Load more</button>
       </p>
     {/if}
   {/if}

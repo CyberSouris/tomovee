@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -711,6 +712,8 @@ func Test_search_local_merge(t *testing.T) {
 		if len(got) != 2 {
 			t.Fatalf("results = %d, want 2 (TMDB + 1 local, one local deduped): %+v", len(got), got)
 		}
+		// TMDB and the local index stream concurrently, so normalize their order.
+		sort.Slice(got, func(i, j int) bool { return got[i].Tmdb_id > got[j].Tmdb_id })
 
 		first := got[0]
 		if first.Tmdb_id != 603 || first.Imdb_id != "" || first.Title != "The Matrix" || first.Year != 1999 {

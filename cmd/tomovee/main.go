@@ -87,9 +87,12 @@ Usage:
   tomovee version                            print the version
   tomovee help                               show this help
 
-  --config PATH    config file (default: %s)
+  --config PATH    config file (default: %s, or $TOMOVEE_CONFIG)
   --log-level LEVEL  log verbosity: debug, info, warn, error (overrides config file)
   --library NAME   scan only the named library (repeatable; default: all)
+
+Settings can also be overridden with TOMOVEE_* environment variables (see
+README.adoc); CLI flags take precedence over them.
 `, version, config.Default_config_path())
 }
 
@@ -118,7 +121,10 @@ func load_config(args []string, extra_flags ...func(*flag.FlagSet)) (*config.Con
 		return nil, fmt.Errorf("unexpected arguments: %s", strings.Join(fs.Args(), " "))
 	}
 	if *config_path == "" {
-		*config_path = config.Default_config_path()
+		*config_path = os.Getenv("TOMOVEE_CONFIG")
+		if *config_path == "" {
+			*config_path = config.Default_config_path()
+		}
 	}
 	cfg, err := config.Load(*config_path)
 	if err != nil {
@@ -380,12 +386,25 @@ func init_server(args []string) (*config.Config, *slog.Logger, *database.Databas
 
 	// Settings changed from the web UI (API keys, datasets path) are persisted
 	// in the config table; merge them over the config file so they take effect
-	// from this run onward.
+	// from this run onward. TOMOVEE_* environment variables are applied again
+	// afterwards so an explicit override for this run still wins.
 	if overrides, err := store.Config_all(context.Background()); err != nil {
 		_ = db.Close()
 		return nil, nil, nil, nil, err
 	} else if len(overrides) > 0 {
 		config.Apply_overrides(cfg, overrides)
+	}
+	if err := config.Apply_env(cfg); err != nil {
+		_ = db.Close()
+		return nil, nil, nil, nil, err
+	}
+	if err := cfg.Normalize(); err != nil {
+		_ = db.Close()
+		return nil, nil, nil, nil, err
+	}
+	if err := cfg.Validate(); err != nil {
+		_ = db.Close()
+		return nil, nil, nil, nil, err
 	}
 
 	return cfg, logger, db, store, nil

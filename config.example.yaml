@@ -1,5 +1,8 @@
 # Tomovee example configuration.
 # Copy to ~/.config/tomovee/config.yaml (or pass --config PATH) and adjust.
+# Any scalar setting below can be overridden for one run with a TOMOVEE_*
+# environment variable, e.g. TOMOVEE_LISTEN=127.0.0.1:8088 or
+# TOMOVEE_LOG_LEVEL=debug. See README.adoc for the full list and precedence.
 
 # SQLite database file.
 database_path: ~/.local/share/tomovee/tomovee.db

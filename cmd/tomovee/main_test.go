@@ -226,6 +226,74 @@ log_level: error
 	}
 }
 
+func Test_load_config_env_vars(t *testing.T) {
+	path := write_config(t, "listen: 127.0.0.1:9090\nlog_level: error\n")
+	t.Setenv("TOMOVEE_CONFIG", path)
+	t.Setenv("TOMOVEE_LISTEN", "127.0.0.1:8088")
+	t.Setenv("TOMOVEE_LOG_LEVEL", "warn")
+
+	cfg, err := load_config(nil)
+	if err != nil {
+		t.Fatalf("load_config via TOMOVEE_CONFIG: %v", err)
+	}
+	if cfg.Listen != "127.0.0.1:8088" {
+		t.Errorf("listen = %q, want 127.0.0.1:8088", cfg.Listen)
+	}
+	if cfg.Log_level != "warn" {
+		t.Errorf("log_level = %q, want warn", cfg.Log_level)
+	}
+
+	// A CLI flag wins over the environment variable.
+	cfg, err = load_config([]string{"--config", path, "--log-level", "debug"})
+	if err != nil {
+		t.Fatalf("load_config with flag: %v", err)
+	}
+	if cfg.Log_level != "debug" {
+		t.Errorf("log_level = %q, want debug from CLI flag", cfg.Log_level)
+	}
+}
+
+func Test_init_server_env_wins_over_saved_overrides(t *testing.T) {
+	path := write_config(t, "listen: 127.0.0.1:9090\n")
+	db_path := filepath.Join(t.TempDir(), "env-wins.db")
+	t.Setenv("TOMOVEE_DATABASE_PATH", db_path)
+	t.Setenv("TOMOVEE_API_TMDB_KEY", "env-key")
+	t.Setenv("TOMOVEE_LISTEN", "127.0.0.1:8088")
+
+	// Seed a persisted database override that must lose to the env variable.
+	db, err := database.Open(db_path)
+	if err != nil {
+		t.Fatalf("open database: %v", err)
+	}
+	if err := database.New_store(db).Config_set(context.Background(), "api.tmdb_key", "db-key"); err != nil {
+		t.Fatalf("seed override: %v", err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("close database: %v", err)
+	}
+
+	cfg, _, opened, store, err := init_server([]string{"--config", path})
+	if err != nil {
+		t.Fatalf("init_server: %v", err)
+	}
+	defer opened.Close()
+
+	if cfg.Listen != "127.0.0.1:8088" {
+		t.Errorf("listen = %q, want 127.0.0.1:8088", cfg.Listen)
+	}
+	if cfg.Api.Tmdb_key != "env-key" {
+		t.Errorf("effective tmdb_key = %q, want env-key", cfg.Api.Tmdb_key)
+	}
+	// The persisted key is still in the database for the web UI to display.
+	stored, ok, err := store.Config_get(context.Background(), "api.tmdb_key")
+	if err != nil || !ok {
+		t.Fatalf("config get: %q, %v, %v", stored, ok, err)
+	}
+	if stored != "db-key" {
+		t.Errorf("stored tmdb_key = %q, want db-key", stored)
+	}
+}
+
 func Test_load_config_errors(t *testing.T) {
 	if _, err := load_config([]string{"--bogus"}); err == nil {
 		t.Error("unknown flag accepted")

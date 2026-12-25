@@ -136,6 +136,27 @@ api:
   tmdb_key: "your-tmdb-api-key"
 ----
 
+=== Environment overrides
+
+Every scalar YAML key above can be overridden with an environment variable
+named `TOMOVEE_` plus the key in upper snake case, for example `TOMOVEE_LISTEN`
+for `listen`, `TOMOVEE_API_TMDB_KEY` for `api.tmdb_key`, or
+`TOMOVEE_SCAN_MIN_FILE_SIZE_MB` for `scan.min_file_size_mb`. Booleans accept
+`true`/`false`, `yes`/`no`, `on`/`off`, and `1`/`0` (case-insensitive).
+`TOMOVEE_CONFIG` selects the config file when `--config` is not passed. The
+XDG variables `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, and `XDG_CACHE_HOME` select
+the default config, data, and cache directories as described in README.adoc.
+
+Precedence is CLI flags > `TOMOVEE_*` variables > settings saved from the web
+UI > YAML config > built-in defaults. Empty or unset variables are ignored;
+map-valued settings such as `libraries` stay in YAML or the web UI. Invalid
+boolean or integer values fail startup with an error naming the variable.
+
+[source,sh]
+----
+TOMOVEE_LISTEN=127.0.0.1:8088 ./bin/tomovee serve
+----
+
 == Usage
 
 [source,sh]

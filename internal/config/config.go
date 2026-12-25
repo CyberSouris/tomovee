@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -150,12 +151,13 @@ func Default_config_path() string {
 }
 
 // Load reads and parses the YAML config file at path, merging it over
-// defaults. The config file is optional: a missing file is not an error; it
-// produces a config with only defaults and nil. An unreadable file or one with
+// defaults, then applies TOMOVEE_* environment overrides. The config file is
+// optional: a missing file is not an error; it produces a config with only
+// defaults and the environment overrides. An unreadable file or one with
 // invalid YAML is an error.
 //
-// Load validates the result; callers must also call the returned config's
-// Validate if they want field-level checks after further modification.
+// Load normalizes and validates the result; callers must call both again if
+// they modify the returned config further.
 func Load(path string) (*Config, error) {
 	cfg := Defaults()
 	data, err := os.ReadFile(path)
@@ -165,13 +167,13 @@ func Load(path string) (*Config, error) {
 		// are discoverable; every active entry is commented out, so the seeded
 		// file changes no behaviour.
 		write_example_config(path)
-		return cfg, nil
-	}
-	if err != nil {
+	} else if err != nil {
 		return nil, fmt.Errorf("read config %s: %w", path, err)
-	}
-	if err := yaml.Unmarshal(data, cfg); err != nil {
+	} else if err := yaml.Unmarshal(data, cfg); err != nil {
 		return nil, fmt.Errorf("parse config %s: %w", path, err)
+	}
+	if err := Apply_env(cfg); err != nil {
+		return nil, err
 	}
 	if err := cfg.Normalize(); err != nil {
 		return nil, fmt.Errorf("normalize config: %w", err)
@@ -180,6 +182,71 @@ func Load(path string) (*Config, error) {
 		return nil, fmt.Errorf("validate config: %w", err)
 	}
 	return cfg, nil
+}
+
+// Apply_env merges TOMOVEE_* environment variables over cfg, mutating it in
+// place. Unset or empty variables are ignored, so an empty value never clears
+// a setting from the config file. Boolean and integer values are parsed
+// strictly; invalid values return a descriptive error. The intended precedence
+// is CLI flags > environment > database-saved settings > config file > defaults.
+func Apply_env(cfg *Config) error {
+	for key, dst := range env_string_fields(cfg) {
+		if value, ok := os.LookupEnv(key); ok && value != "" {
+			*dst = value
+		}
+	}
+	for key, dst := range map[string]*bool{
+		"TOMOVEE_WATCH_ENABLED":  &cfg.Watch_enabled,
+		"TOMOVEE_MATCH_ON_START": &cfg.Match_on_start,
+	} {
+		if value, ok := os.LookupEnv(key); ok && value != "" {
+			parsed, err := parse_env_bool(value)
+			if err != nil {
+				return fmt.Errorf("%s: %w", key, err)
+			}
+			*dst = parsed
+		}
+	}
+	for key, dst := range map[string]*int{
+		"TOMOVEE_SCAN_QUALITY_SUBDIR_MIN_SIZE": &cfg.Scan.Quality_subdir_min_size,
+		"TOMOVEE_SCAN_MIN_FILE_SIZE_MB":        &cfg.Scan.Min_file_size_mb,
+	} {
+		if value, ok := os.LookupEnv(key); ok && value != "" {
+			parsed, err := strconv.Atoi(strings.TrimSpace(value))
+			if err != nil {
+				return fmt.Errorf("%s: invalid integer %q: %w", key, value, err)
+			}
+			*dst = parsed
+		}
+	}
+	return nil
+}
+
+func env_string_fields(cfg *Config) map[string]*string {
+	return map[string]*string{
+		"TOMOVEE_DATABASE_PATH":                &cfg.Database_path,
+		"TOMOVEE_POSTER_CACHE_DIR":             &cfg.Poster_cache_dir,
+		"TOMOVEE_LISTEN":                       &cfg.Listen,
+		"TOMOVEE_API_TMDB_KEY":                 &cfg.Api.Tmdb_key,
+		"TOMOVEE_API_OPENSUBTITLES_API_KEY":    &cfg.Api.Opensubtitles_api_key,
+		"TOMOVEE_API_OPENSUBTITLES_USERNAME":   &cfg.Api.Opensubtitles_username,
+		"TOMOVEE_API_OPENSUBTITLES_PASSWORD":   &cfg.Api.Opensubtitles_password,
+		"TOMOVEE_API_OPENSUBTITLES_USER_AGENT": &cfg.Api.Opensubtitles_user_agent,
+		"TOMOVEE_IMDB_DATASETS_PATH":           &cfg.Imdb_datasets_path,
+		"TOMOVEE_LOG_LEVEL":                    &cfg.Log_level,
+		"TOMOVEE_STREAM_TRANSCODE":             &cfg.Stream.Transcode,
+	}
+}
+
+func parse_env_bool(value string) (bool, error) {
+	switch strings.ToLower(strings.TrimSpace(value)) {
+	case "1", "t", "true", "yes", "on":
+		return true, nil
+	case "0", "f", "false", "no", "off":
+		return false, nil
+	default:
+		return false, fmt.Errorf("invalid boolean %q (expected true or false)", value)
+	}
 }
 
 // Normalize expands "~" and makes paths absolute where possible. It should be

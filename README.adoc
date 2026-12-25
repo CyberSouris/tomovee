@@ -71,9 +71,70 @@ Environment variables, all optional:
   `$XDG_DATA_HOME/tomovee`.
 * `XDG_CACHE_HOME` -- directory for cache files (library search index,
   IMDb dataset index): `$XDG_CACHE_HOME/tomovee`.
+* `TOMOVEE_CONFIG` -- config file path, used when `--config` is not passed.
 
-There is no environment variable for the listen address; set `listen:` in
-the YAML config.
+Every scalar YAML setting can be overridden with a `TOMOVEE_` variable named
+after its key in upper snake case:
+
+[source,sh]
+----
+TOMOVEE_LISTEN=127.0.0.1:8088 ./bin/tomovee serve
+TOMOVEE_LOG_LEVEL=debug TOMOVEE_SCAN_MIN_FILE_SIZE_MB=10 ./bin/tomovee scan
+----
+
+[cols="1,1"]
+|===
+|Variable |YAML key
+
+|`TOMOVEE_LISTEN`
+|`listen`
+
+|`TOMOVEE_DATABASE_PATH`
+|`database_path`
+
+|`TOMOVEE_POSTER_CACHE_DIR`
+|`poster_cache_dir`
+
+|`TOMOVEE_API_TMDB_KEY`
+|`api.tmdb_key`
+
+|`TOMOVEE_API_OPENSUBTITLES_API_KEY`
+|`api.opensubtitles_api_key`
+
+|`TOMOVEE_API_OPENSUBTITLES_USERNAME`
+|`api.opensubtitles_username`
+
+|`TOMOVEE_API_OPENSUBTITLES_PASSWORD`
+|`api.opensubtitles_password`
+
+|`TOMOVEE_API_OPENSUBTITLES_USER_AGENT`
+|`api.opensubtitles_user_agent`
+
+|`TOMOVEE_WATCH_ENABLED`
+|`watch_enabled` (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`)
+
+|`TOMOVEE_MATCH_ON_START`
+|`match_on_start` (same boolean values)
+
+|`TOMOVEE_STREAM_TRANSCODE`
+|`stream.transcode`
+
+|`TOMOVEE_SCAN_QUALITY_SUBDIR_MIN_SIZE`
+|`scan.quality_subdir_min_size`
+
+|`TOMOVEE_SCAN_MIN_FILE_SIZE_MB`
+|`scan.min_file_size_mb`
+
+|`TOMOVEE_IMDB_DATASETS_PATH`
+|`imdb_datasets_path`
+
+|`TOMOVEE_LOG_LEVEL`
+|`log_level`
+|===
+
+Precedence is CLI flags > `TOMOVEE_*` variables > settings saved from the web
+UI > YAML config > built-in defaults. Empty or unset variables are ignored;
+`libraries` (a map) can only be configured in YAML or from the web UI.
 
 Minimal example:
 

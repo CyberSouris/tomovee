@@ -290,3 +290,119 @@ func Test_default_cache_dir_prefers_xdg_cache_home(t *testing.T) {
 		t.Errorf("Default_cache_dir() = %q, want the bare directory name", got)
 	}
 }
+
+func assert_equal[T comparable](t *testing.T, name string, got, want T) {
+	t.Helper()
+	if got != want {
+		t.Errorf("%s = %v, want %v", name, got, want)
+	}
+}
+
+func Test_apply_env_overrides_config(t *testing.T) {
+	path := write_temp_config(t, `
+database_path: /tmp/from-file.db
+poster_cache_dir: /tmp/posters-from-file
+listen: 127.0.0.1:9090
+api:
+  tmdb_key: file-key
+  opensubtitles_api_key: file-os
+  opensubtitles_username: file-user
+  opensubtitles_password: file-pass
+  opensubtitles_user_agent: file-agent
+watch_enabled: false
+match_on_start: false
+stream:
+  transcode: none
+scan:
+  quality_subdir_min_size: 2
+  min_file_size_mb: 50
+imdb_datasets_path: /tmp/datasets-from-file
+log_level: info
+`)
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	env := map[string]string{
+		"TOMOVEE_DATABASE_PATH":                "~/env.db",
+		"TOMOVEE_POSTER_CACHE_DIR":             "/tmp/posters-env",
+		"TOMOVEE_LISTEN":                       "127.0.0.1:8088",
+		"TOMOVEE_API_TMDB_KEY":                 "env-key",
+		"TOMOVEE_API_OPENSUBTITLES_API_KEY":    "env-os",
+		"TOMOVEE_API_OPENSUBTITLES_USERNAME":   "env-user",
+		"TOMOVEE_API_OPENSUBTITLES_PASSWORD":   "env-pass",
+		"TOMOVEE_API_OPENSUBTITLES_USER_AGENT": "env-agent",
+		"TOMOVEE_WATCH_ENABLED":                "yes",
+		"TOMOVEE_MATCH_ON_START":               "on",
+		"TOMOVEE_STREAM_TRANSCODE":             "container",
+		"TOMOVEE_SCAN_QUALITY_SUBDIR_MIN_SIZE": "4",
+		"TOMOVEE_SCAN_MIN_FILE_SIZE_MB":        "120",
+		"TOMOVEE_IMDB_DATASETS_PATH":           "~/datasets-env",
+		"TOMOVEE_LOG_LEVEL":                    "debug",
+	}
+	for key, value := range env {
+		t.Setenv(key, value)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	assert_equal(t, "database_path", cfg.Database_path, filepath.Join(home, "env.db"))
+	assert_equal(t, "poster_cache_dir", cfg.Poster_cache_dir, "/tmp/posters-env")
+	assert_equal(t, "listen", cfg.Listen, "127.0.0.1:8088")
+	assert_equal(t, "tmdb_key", cfg.Api.Tmdb_key, "env-key")
+	assert_equal(t, "opensubtitles_api_key", cfg.Api.Opensubtitles_api_key, "env-os")
+	assert_equal(t, "opensubtitles_username", cfg.Api.Opensubtitles_username, "env-user")
+	assert_equal(t, "opensubtitles_password", cfg.Api.Opensubtitles_password, "env-pass")
+	assert_equal(t, "opensubtitles_user_agent", cfg.Api.Opensubtitles_user_agent, "env-agent")
+	assert_equal(t, "watch_enabled", cfg.Watch_enabled, true)
+	assert_equal(t, "match_on_start", cfg.Match_on_start, true)
+	assert_equal(t, "stream.transcode", cfg.Stream.Transcode, "container")
+	assert_equal(t, "scan.quality_subdir_min_size", cfg.Scan.Quality_subdir_min_size, 4)
+	assert_equal(t, "scan.min_file_size_mb", cfg.Scan.Min_file_size_mb, 120)
+	assert_equal(t, "imdb_datasets_path", cfg.Imdb_datasets_path, filepath.Join(home, "datasets-env"))
+	assert_equal(t, "log_level", cfg.Log_level, "debug")
+}
+
+func Test_apply_env_empty_values_are_ignored(t *testing.T) {
+	path := write_temp_config(t, "listen: 127.0.0.1:9090\napi:\n  tmdb_key: file-key\n")
+	t.Setenv("TOMOVEE_LISTEN", "")
+	t.Setenv("TOMOVEE_API_TMDB_KEY", "")
+	t.Setenv("TOMOVEE_WATCH_ENABLED", "")
+	t.Setenv("TOMOVEE_SCAN_MIN_FILE_SIZE_MB", "")
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	assert_equal(t, "listen", cfg.Listen, "127.0.0.1:9090")
+	assert_equal(t, "tmdb_key", cfg.Api.Tmdb_key, "file-key")
+	assert_equal(t, "watch_enabled", cfg.Watch_enabled, false)
+	assert_equal(t, "scan.min_file_size_mb", cfg.Scan.Min_file_size_mb, 50)
+}
+
+func Test_apply_env_wins_over_persisted_overrides(t *testing.T) {
+	cfg := Defaults()
+	Apply_overrides(cfg, map[string]string{
+		Override_tmdb_key:           "db-key",
+		Override_imdb_datasets_path: "/db/datasets",
+	})
+	t.Setenv("TOMOVEE_API_TMDB_KEY", "env-key")
+	if err := Apply_env(cfg); err != nil {
+		t.Fatalf("apply env: %v", err)
+	}
+	assert_equal(t, "tmdb_key", cfg.Api.Tmdb_key, "env-key")
+	assert_equal(t, "imdb_datasets_path", cfg.Imdb_datasets_path, "/db/datasets")
+}
+
+func Test_apply_env_invalid_values(t *testing.T) {
+	for _, tc := range []struct{ key, value, want string }{
+		{"TOMOVEE_WATCH_ENABLED", "maybe", "invalid boolean"},
+		{"TOMOVEE_SCAN_MIN_FILE_SIZE_MB", "lots", "invalid integer"},
+	} {
+		t.Run(tc.key, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			err := Apply_env(Defaults())
+			if err == nil || !strings.Contains(err.Error(), tc.want) || !strings.Contains(err.Error(), tc.key) {
+				t.Errorf("Apply_env error = %v, want %q mentioning %s", err, tc.want, tc.key)
+			}
+		})
+	}
+}

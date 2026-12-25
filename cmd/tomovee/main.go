@@ -19,6 +19,7 @@ import (
 	"github.com/cybersouris/tomovee/internal/config"
 	"github.com/cybersouris/tomovee/internal/database"
 	"github.com/cybersouris/tomovee/internal/imdb_datasets"
+	"github.com/cybersouris/tomovee/internal/library_search"
 	"github.com/cybersouris/tomovee/internal/matcher"
 	"github.com/cybersouris/tomovee/internal/matching"
 	"github.com/cybersouris/tomovee/internal/metacache"
@@ -161,18 +162,23 @@ func open_database(cfg *config.Config) (*database.Database, error) {
 // pipeline bundles the matching components so both the background matching job
 // and the web API share one configured instance.
 type pipeline struct {
-	matcher  *matcher.Matcher
-	metadata matcher.Metadata_source
-	datasets atomic.Pointer[imdb_datasets.Index]
-	status   *imdb_datasets.Tracker
+	matcher        *matcher.Matcher
+	metadata       matcher.Metadata_source
+	datasets       atomic.Pointer[imdb_datasets.Index]
+	status         *imdb_datasets.Tracker
+	library_search *library_search.Index
 }
 
 // attach_datasets makes a freshly loaded offline datasets index part of the
-// pipeline: the matcher's offline layer is activated immediately and the index
-// is kept for shutdown cleanup.
+// pipeline: the matcher's offline layer is activated immediately, the library
+// autocomplete index gains its aka titles, and the index is kept for shutdown
+// cleanup.
 func (p *pipeline) attach_datasets(index *imdb_datasets.Index) {
 	p.datasets.Store(index)
 	p.matcher.Set_offline(imdb_datasets.New_matcher_source(index))
+	if p.library_search != nil {
+		p.library_search.Set_datasets(index)
+	}
 }
 
 // load_datasets opens the IMDb datasets in the background so the web service
@@ -426,22 +432,36 @@ func cmd_serve(args []string) error {
 
 	matching_service := matching.New(store, pipe.matcher, nil, logger)
 
+	// The library FTS cache lives in the XDG cache directory, separate from
+	// cfg.Database_path. It is disposable and derived entirely from the main
+	// database, so create and populate it in the background without delaying
+	// startup; autocomplete requests trigger the same sync if they arrive first.
+	library_index := library_search.Open(library_search.Default_db_path(), store, logger)
+	defer library_index.Close()
+	pipe.library_search = library_index
+	go func() {
+		if err := library_index.Sync(context.Background()); err != nil {
+			logger.Warn("library search cache build failed", "error", err)
+		}
+	}()
+
 	// start_matching kicks off an automatic matching run; it is assigned after
 	// the webserver exists, but the Stream_datasets hook below can be triggered
 	// from the Settings page at any later point.
 	var start_matching func()
 
 	server := webserver.New(webserver.Options{
-		Store:    store,
-		Config:   cfg,
-		Matcher:  pipe.matcher,
-		Metadata: pipe.metadata,
-		Scanner:  runner,
-		Matching: matching_service,
-		Posters:  posters,
-		Static:   webui.FS(),
-		Logger:   logger,
-		Datasets: pipe.status,
+		Store:          store,
+		Config:         cfg,
+		Matcher:        pipe.matcher,
+		Metadata:       pipe.metadata,
+		Scanner:        runner,
+		Matching:       matching_service,
+		Posters:        posters,
+		Library_search: library_index,
+		Static:         webui.FS(),
+		Logger:         logger,
+		Datasets:       pipe.status,
 		Stream_datasets: func(index_db_path string) {
 			pipe.stream_datasets(logger, index_db_path, matching_service, start_matching, pipe.status)
 		},

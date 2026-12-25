@@ -74,7 +74,7 @@ func (idx *Index) Index_akas(akas []Akas) {
 	if err != nil {
 		return
 	}
-	stmt, err := tx.Prepare("INSERT INTO title_aka (key, title_id) VALUES (?, ?)")
+	stmt, err := tx.Prepare("INSERT INTO title_aka (key, title_id, title) VALUES (?, ?, ?)")
 	if err != nil {
 		_ = tx.Rollback()
 		return
@@ -88,7 +88,7 @@ func (idx *Index) Index_akas(akas []Akas) {
 		if key == "" {
 			continue
 		}
-		if _, err := stmt.Exec(key, aka.Id); err != nil {
+		if _, err := stmt.Exec(key, aka.Id, aka.Title); err != nil {
 			return
 		}
 	}
@@ -303,6 +303,38 @@ func (idx *Index) Episodes_titles(parent string) []Episode_title {
 		et.Primary_title = primary.String
 		et.Is_special = et.Season == 0
 		out = append(out, et)
+	}
+	return out
+}
+
+// max_akas_per_title caps how many alternative titles one IMDb title contributes
+// to the library autocomplete index; popular titles have hundreds of localized
+// variants, only a small number of which are useful for search.
+const max_akas_per_title = 50
+
+// Akas_for_id returns the alternative titles (original spelling, not normalized
+// keys) recorded for one IMDb id. It backs the library search index's aka
+// entries for matched titles; the title_aka_title_id index keeps it an index
+// seek.
+func (idx *Index) Akas_for_id(ctx context.Context, id string) []string {
+	if id == "" || idx.db == nil {
+		return nil
+	}
+	rows, err := idx.db.QueryContext(ctx, `
+		SELECT DISTINCT title FROM title_aka
+		WHERE title_id = ? AND title != ''
+		LIMIT ?`, id, max_akas_per_title)
+	if err != nil {
+		return nil
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var title string
+		if err := rows.Scan(&title); err != nil {
+			return out
+		}
+		out = append(out, title)
 	}
 	return out
 }

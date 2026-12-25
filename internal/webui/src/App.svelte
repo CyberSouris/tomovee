@@ -1,6 +1,7 @@
 <script>
   import { onMount } from 'svelte';
   import { api_get, api_send } from './api.js';
+  import HeaderSearch from './HeaderSearch.svelte';
   import logo from './assets/logo.png';
   import Browse from './routes/Browse.svelte';
   import Detail from './routes/Detail.svelte';
@@ -15,6 +16,7 @@
   }
 
   let route = $state(parse_hash());
+  let browse_query = $state('');
   let background = $state(null);
   let previous = null;
   let notices = $state([]);
@@ -158,6 +160,11 @@
 
   function go_notice(notice) {
     window.location.hash = '#' + notice.page;
+  }
+
+  function browse_search(q) {
+    browse_query = q;
+    window.location.hash = '#/browse';
   }
 
   function tasks(bg) {
@@ -308,14 +315,23 @@
   </a>
   <nav>
     {#each links as [name, label]}
-      <a class={{ active: route.name === name }} href={'#/' + name}>{label}</a>
+      <a
+        class={{ active: route.name === name }}
+        href={'#/' + name}
+        onclick={() => {
+          if (name === 'browse') browse_query = '';
+        }}
+      >{label}</a>
     {/each}
   </nav>
+  <HeaderSearch onbrowse={browse_search} />
 </header>
 
 <main>
   {#if route.name === 'browse'}
-    <Browse />
+    {#key browse_query}
+      <Browse initial_q={browse_query} />
+    {/key}
   {:else if route.name === 'title'}
     {#key route.param}
       <Detail id={route.param} />
@@ -535,6 +551,7 @@
     display: flex;
     align-items: center;
     gap: 2rem;
+    flex-wrap: wrap;
     padding: 0.8rem 1.5rem;
     background: var(--panel);
     border-bottom: 1px solid var(--border);

@@ -116,10 +116,7 @@ func replace_subtitle_tracks_tx(ctx context.Context, tx *sql.Tx, media_file_id i
 // when a scan finds that the file no longer exists on disk: without a file
 // there is nothing to catalogue, so the row is dropped rather than flagged.
 func (s *Store) Delete_version(ctx context.Context, id int64) error {
-	if _, err := s.db.db.ExecContext(ctx, "DELETE FROM media_file WHERE id = ?", id); err != nil {
-		return fmt.Errorf("delete media file %d: %w", id, err)
-	}
-	return nil
+	return s.exec_tx(ctx, "DELETE FROM media_file WHERE id = ?", id)
 }
 
 // Delete_orphan_entries removes catalog entries that no longer have any media
@@ -127,41 +124,43 @@ func (s *Store) Delete_version(ctx context.Context, id int64) error {
 // A title exists only as long as a file backs it, so an entry left with no
 // files after a scan is dropped rather than kept empty.
 func (s *Store) Delete_orphan_entries(ctx context.Context) (int, error) {
-	res, err := s.db.db.ExecContext(ctx, `
-		DELETE FROM catalog_entry
-		WHERE NOT EXISTS (
-			SELECT 1 FROM media_file mf
-			WHERE mf.catalog_entry_id = catalog_entry.id
-			   OR mf.episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = catalog_entry.id))`)
+	var removed int
+	err := s.with_tx(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, `
+			DELETE FROM catalog_entry
+			WHERE NOT EXISTS (
+				SELECT 1 FROM media_file mf
+				WHERE mf.catalog_entry_id = catalog_entry.id
+				   OR mf.episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = catalog_entry.id))`)
+		if err != nil {
+			return err
+		}
+		n, err := res.RowsAffected()
+		removed = int(n)
+		return err
+	})
 	if err != nil {
 		return 0, fmt.Errorf("delete orphan catalog entries: %w", err)
 	}
-	n, err := res.RowsAffected()
-	return int(n), err
+	return removed, nil
 }
 
 // Move_version_to_entry reassigns a stored media file to a catalog entry,
 // detaching it from any episode. It is used by reclassification grouping to
 // fold files of a re-typed entry under one series.
 func (s *Store) Move_version_to_entry(ctx context.Context, version_id, catalog_entry_id int64) error {
-	if _, err := s.db.db.ExecContext(ctx, `
+	return s.exec_tx(ctx, `
 		UPDATE media_file SET catalog_entry_id = ?, episode_id = NULL, updated_at = datetime('now')
-		WHERE id = ?`, catalog_entry_id, version_id); err != nil {
-		return fmt.Errorf("move media file %d to entry %d: %w", version_id, catalog_entry_id, err)
-	}
-	return nil
+		WHERE id = ?`, catalog_entry_id, version_id)
 }
 
 // Move_version_to_episode reassigns a stored media file to an episode row,
 // detaching it from its catalog entry. It is used by reclassification grouping
 // when a folded movie file turns out to be a numbered episode.
 func (s *Store) Move_version_to_episode(ctx context.Context, version_id, episode_id int64) error {
-	if _, err := s.db.db.ExecContext(ctx, `
+	return s.exec_tx(ctx, `
 		UPDATE media_file SET episode_id = ?, catalog_entry_id = NULL, updated_at = datetime('now')
-		WHERE id = ?`, episode_id, version_id); err != nil {
-		return fmt.Errorf("move media file %d to episode %d: %w", version_id, episode_id, err)
-	}
-	return nil
+		WHERE id = ?`, episode_id, version_id)
 }
 
 // Find_version_in_library returns the re-scan reference for a file path within

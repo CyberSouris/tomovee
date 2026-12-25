@@ -23,7 +23,7 @@ const Index_db_name = "tomovee_imdb.db"
 
 // schema_version is bumped whenever the index schema changes; an existing
 // index file with an older version is rebuilt on the next open.
-const schema_version = 2
+const schema_version = 3
 
 // Build_step names the stages of building the datasets index database.
 type Build_step string
@@ -99,9 +99,11 @@ func create_schema(db *sql.DB) error {
 		`CREATE INDEX IF NOT EXISTS title_orig_key ON title(orig_key) WHERE orig_key IS NOT NULL`,
 		`CREATE TABLE IF NOT EXISTS title_aka (
 			key TEXT NOT NULL,
-			title_id TEXT NOT NULL REFERENCES title(id)
+			title_id TEXT NOT NULL REFERENCES title(id),
+			title TEXT NOT NULL DEFAULT ''
 		)`,
 		`CREATE INDEX IF NOT EXISTS title_aka_key ON title_aka(key)`,
+		`CREATE INDEX IF NOT EXISTS title_aka_title_id ON title_aka(title_id)`,
 		`CREATE TABLE IF NOT EXISTS title_episode (
 			id TEXT PRIMARY KEY,
 			parent_id TEXT NOT NULL,
@@ -388,7 +390,7 @@ func import_titles_stream(db *sql.DB, data io.Reader, logs *slog.Logger, on_prog
 }
 
 func import_akas_stream(db *sql.DB, data io.Reader, logs *slog.Logger, on_progress func(Build_progress)) error {
-	batch := new_sqlite_batch(db, "INSERT INTO title_aka (key, title_id) VALUES (?, ?)")
+	batch := new_sqlite_batch(db, "INSERT INTO title_aka (key, title_id, title) VALUES (?, ?, ?)")
 	defer batch.Flush()
 	return each_row(data, "title.akas",
 		[]string{"titleId", "ordering", "title", "region", "language", "types", "attributes", "isOriginalTitle"},
@@ -398,11 +400,12 @@ func import_akas_stream(db *sql.DB, data io.Reader, logs *slog.Logger, on_progre
 			if id == "" || parse_bool(get(rec, "isOriginalTitle")) {
 				return nil
 			}
-			key := Normalize_title(clean_null(get(rec, "title")))
+			name := clean_null(get(rec, "title"))
+			key := Normalize_title(name)
 			if key == "" {
 				return nil
 			}
-			return batch.Exec(key, id)
+			return batch.Exec(key, id, name)
 		}, on_progress)
 }
 

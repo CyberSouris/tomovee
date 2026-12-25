@@ -343,3 +343,15 @@ func user_data_dir() string {
 	}
 	return "tomovee"
 }
+
+// Default_cache_dir returns the directory for rebuildable caches:
+// $XDG_CACHE_HOME/tomovee, else $HOME/.cache/tomovee, else ./tomovee.
+func Default_cache_dir() string {
+	if dir, ok := os.LookupEnv("XDG_CACHE_HOME"); ok && dir != "" {
+		return filepath.Join(dir, "tomovee")
+	}
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		return filepath.Join(home, ".cache", "tomovee")
+	}
+	return "tomovee"
+}

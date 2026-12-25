@@ -14,6 +14,7 @@ import (
 	"github.com/cybersouris/tomovee/internal/config"
 	"github.com/cybersouris/tomovee/internal/database"
 	"github.com/cybersouris/tomovee/internal/imdb_datasets"
+	"github.com/cybersouris/tomovee/internal/library_search"
 	"github.com/cybersouris/tomovee/internal/matcher"
 	"github.com/cybersouris/tomovee/internal/matching"
 	"github.com/cybersouris/tomovee/internal/poster_cache"
@@ -30,6 +31,9 @@ type Options struct {
 	// Matching, when set, backs the background matching job and its endpoints.
 	Matching *matching.Matching
 	Posters  *poster_cache.Cache
+	// Library_search backs the header's library autocomplete bar. When nil, the
+	// autocomplete endpoint returns an empty suggestion list.
+	Library_search *library_search.Index
 	// Datasets reports the offline IMDb index build state, when configured.
 	// Nil tracks nothing.
 	Datasets *imdb_datasets.Tracker
@@ -51,14 +55,15 @@ type Options struct {
 
 // Server holds the HTTP handlers and background job state.
 type Server struct {
-	store    *database.Store
-	cfg      *config.Config
-	matcher  *matcher.Matcher
-	metadata matcher.Metadata_source
-	scanner  *scan.Scanner
-	matching *matching.Matching
-	posters  *poster_cache.Cache
-	datasets *imdb_datasets.Tracker
+	store          *database.Store
+	cfg            *config.Config
+	matcher        *matcher.Matcher
+	metadata       matcher.Metadata_source
+	scanner        *scan.Scanner
+	matching       *matching.Matching
+	posters        *poster_cache.Cache
+	library_search *library_search.Index
+	datasets       *imdb_datasets.Tracker
 	// stream_datasets mirrors the Options field; see there.
 	stream_datasets func(index_db_path string)
 	// reload mirrors the Options field; see there.
@@ -92,6 +97,7 @@ func New(opts Options) *Server {
 		scanner:         opts.Scanner,
 		matching:        opts.Matching,
 		posters:         opts.Posters,
+		library_search:  opts.Library_search,
 		datasets:        opts.Datasets,
 		stream_datasets: opts.Stream_datasets,
 		reload:          opts.Reload,
@@ -133,6 +139,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/match/cancel", s.handle_match_cancel)
 	s.mux.HandleFunc("POST /api/v1/datasets/cancel", s.handle_datasets_cancel)
 	s.mux.HandleFunc("GET /api/v1/search", s.handle_search)
+	s.mux.HandleFunc("GET /api/v1/library-search", s.handle_library_search)
 	s.mux.HandleFunc("POST /api/v1/scan", s.handle_scan_start)
 	s.mux.HandleFunc("GET /api/v1/scan/status", s.handle_scan_status)
 	s.mux.HandleFunc("GET /api/v1/scan/stream", s.handle_scan_stream)

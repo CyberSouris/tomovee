@@ -63,6 +63,18 @@ Tomovee reads a YAML file, by default
 `$XDG_CONFIG_HOME/tomovee/config.yaml` (or `~/.config/tomovee/config.yaml`).
 Pass `--config PATH` to override. See `config.example.yaml` for every option.
 
+Environment variables, all optional:
+
+* `XDG_CONFIG_HOME` -- directory for the default config file:
+  `$XDG_CONFIG_HOME/tomovee/config.yaml`.
+* `XDG_DATA_HOME` -- directory for the SQLite database and poster cache:
+  `$XDG_DATA_HOME/tomovee`.
+* `XDG_CACHE_HOME` -- directory for cache files (library search index,
+  IMDb dataset index): `$XDG_CACHE_HOME/tomovee`.
+
+There is no environment variable for the listen address; set `listen:` in
+the YAML config.
+
 Minimal example:
 
 [source,yaml]

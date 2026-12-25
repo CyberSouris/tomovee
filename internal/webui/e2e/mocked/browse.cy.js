@@ -63,6 +63,25 @@ describe('browse page', () => {
     cy.contains('.chip', 'Unmatched (1)');
   });
 
+  it('autocompletes from the library index and opens the picked title', () => {
+    cy.intercept('GET', '/api/v1/library-search*', {
+      body: {
+        suggestions: [
+          { catalog_entry_id: 1, title: 'The Matrix', release_year: 1999, media_type: 'movie', match: 'The Matrix', kind: 'title' },
+          { catalog_entry_id: 1, title: 'The Matrix', release_year: 1999, media_type: 'movie', match: 'La Matrice', kind: 'aka' },
+        ],
+      },
+    }).as('librarySearch');
+    cy.intercept('GET', '/api/v1/catalog/1*', { body: { entry: entries[0], versions: [], seasons: [] } }).as('detail');
+    cy.visit('/');
+    cy.get('input[aria-label="Search your library"]').type('mat');
+    cy.wait('@librarySearch').its('request.url').should('include', 'q=mat');
+    cy.get('.header-search-menu .suggestion').should('have.length', 2);
+    cy.get('.header-search-menu .suggestion').first().click();
+    cy.location('hash').should('eq', '#/title/1');
+    cy.wait('@detail');
+  });
+
   it('intersects media type and genre when folders are combined', () => {
     cy.visit('/');
     cy.wait('@catalog');

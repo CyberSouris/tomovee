@@ -4,17 +4,32 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"sync/atomic"
 )
 
 // Store is the persistence gateway used by the scanning pipeline and the web
 // server. It wraps a Database and exposes typed repository methods.
 type Store struct {
-	db *Database
+	db      *Database
+	changes atomic.Uint64
 }
 
 // New_store builds a Store over an open Database.
 func New_store(db *Database) *Store {
 	return &Store{db: db}
+}
+
+// Change_count reports how many write transactions have committed on this
+// store. Derived caches (such as the library FTS index) use it to detect when
+// their contents are stale without subscribing to every write path.
+func (s *Store) Change_count() uint64 {
+	return s.changes.Load()
+}
+
+// Sql exposes the underlying database handle for read-only consumers such as
+// derived search indexes.
+func (s *Store) Sql() *sql.DB {
+	return s.db.Sql()
 }
 
 // Media type codes stored in catalog_entry.media_type.
@@ -182,6 +197,7 @@ func (s *Store) with_tx(ctx context.Context, fn func(*sql.Tx) error) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
+	s.changes.Add(1)
 	return nil
 }
 

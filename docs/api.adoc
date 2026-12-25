@@ -44,6 +44,15 @@ SPA handler serves the embedded web UI for everything else.
 
 === Search
 
+`GET /library-search?q=...&limit=N` — autocomplete over the user's own library
+only. Backed by an FTS5 cache in the XDG cache directory, it matches stored
+filenames, matched catalog titles, and the IMDb aka titles of matched entries;
+it never searches the IMDb dataset or TMDB catalog. Returns
+`{"suggestions":[{catalog_entry_id,title,release_year,media_type,match,kind,file_path}...]}`
+where `kind` is `title`, `aka`, or `filename` and `catalog_entry_id` is omitted
+for detached files. Picking a suggestion opens its title detail page (or the
+unmatched list for a detached file).
+
 `GET /search?q=...&media_type=movie|series&year=NNNN` — progressive manual
 matching search. Runs the same lookups as the automatic matcher with the given
 term: TMDB search (when configured), exact primary/original title keys, and

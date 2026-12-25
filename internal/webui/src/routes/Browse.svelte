@@ -3,6 +3,7 @@
   import { api_get, poster_image } from '../api.js';
 
   const PAGE = 100;
+  let { initial_q = '' } = $props();
 
   let entries = $state([]);
   let total = $state(0);
@@ -116,6 +117,7 @@
   }
 
   onMount(() => {
+    q = initial_q;
     load(true);
     load_libraries();
   });

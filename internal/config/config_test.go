@@ -273,3 +273,20 @@ func Test_user_data_dir_prefers_xdg_data_home(t *testing.T) {
 		t.Errorf("user_data_dir() = %q, want the bare directory name", got)
 	}
 }
+
+func Test_default_cache_dir_prefers_xdg_cache_home(t *testing.T) {
+	t.Setenv("XDG_CACHE_HOME", "/xdg/cache")
+	if got := Default_cache_dir(); got != filepath.FromSlash("/xdg/cache/tomovee") {
+		t.Errorf("Default_cache_dir() = %q, want the XDG location", got)
+	}
+	t.Setenv("XDG_CACHE_HOME", "")
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if got := Default_cache_dir(); got != filepath.Join(home, ".cache", "tomovee") {
+		t.Errorf("Default_cache_dir() = %q, want the home location", got)
+	}
+	t.Setenv("HOME", "")
+	if got := Default_cache_dir(); got != "tomovee" {
+		t.Errorf("Default_cache_dir() = %q, want the bare directory name", got)
+	}
+}

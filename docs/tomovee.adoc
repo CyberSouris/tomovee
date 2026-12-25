@@ -181,6 +181,18 @@ TMDB/IMDb candidate manually or re-run automatic matching per entry.
 offline pass (including alternative titles); `api.tmdb_key` enables the TMDB
 pass and TMDB candidates in the progressive manual search.
 
+=== Library search
+
+The header search bar autocompletes over the existing library — stored
+filenames, matched catalog titles, and the IMDb alternative titles of matched
+entries. Its FTS5 index is a disposable cache in a separate SQLite file under
+`$XDG_CACHE_HOME/tomovee/library-search.db` (or `~/.cache/tomovee/`), created in
+the background when missing and wiped whenever the schema changes; it is kept
+in sync automatically whenever the main database changes. Selecting a suggestion
+opens that title's detail page; pressing Enter without a selection filters
+_Browse_ by the typed text. Manual matching uses the separate progressive
+`GET /api/v1/search` lookup and never draws suggestions from this index.
+
 === Reclassification
 
 Sometimes a filename (or a bad TMDB match) is classified as the wrong media

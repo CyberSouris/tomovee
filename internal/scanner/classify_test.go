@@ -231,6 +231,36 @@ func Test_series_folder_patterns(t *testing.T) {
 	}
 }
 
+func Test_standalone_episode_number(t *testing.T) {
+	cases := []struct {
+		base       string
+		want_token string
+		want_num   int
+	}{
+		{"Some Show (48) Some Episode Title (Some Tag)", "48", 48},
+		{"SomeShow&SomeOther-05_SomeEpisodeTitle", "05", 5},
+		{"Some Group] Some Show 01 [1080p x265]", "01", 1},
+		{"084 Bazén", "", 0},
+		{"Some Show (1998)", "", 0},
+		{"Some.Show.S02E01.1080p", "", 0},
+		{"Some Show 2160p", "", 0},
+	}
+	for _, tc := range cases {
+		start, num, ok := standalone_episode_number(tc.base)
+		if tc.want_token == "" {
+			if ok {
+				t.Errorf("standalone_episode_number(%q) = %d, %d, true, want not found", tc.base, start, num)
+			}
+			continue
+		}
+		got := tc.base[start : start+len(tc.want_token)]
+		if !ok || num != tc.want_num || got != tc.want_token {
+			t.Errorf("standalone_episode_number(%q) = %q, %d, %v, want %q, %d, true",
+				tc.base, got, num, ok, tc.want_token, tc.want_num)
+		}
+	}
+}
+
 func Test_season_of(t *testing.T) {
 	cases := []struct {
 		path        string

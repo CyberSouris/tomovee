@@ -83,8 +83,8 @@ func Test_discover_recursive_default(t *testing.T) {
 	}
 }
 
-// Files in one directory whose names carry standalone zero-padded numbers
-// (as in "Some Group] Show 01 [1080p x265]") become episodes only when the
+// Files in one directory whose names carry standalone numbers after a show
+// name (as in "Some Group] Show 01 [1080p x265]") become episodes only when the
 // numbers run consecutively; a lone "James Bond 007.mkv" or a set numbered
 // 1, 2, 007, 8 and 10 does not.
 func Test_discover_promotes_consecutive_absolute_numbered_files(t *testing.T) {
@@ -127,6 +127,67 @@ func Test_discover_promotes_consecutive_absolute_numbered_files(t *testing.T) {
 		if f.Media_type != Movie || f.Episode != nil {
 			t.Errorf("%s = %v, want a movie without an episode", name, f)
 		}
+	}
+}
+
+// Releases that put the absolute episode number in parentheses after the show
+// name ("Some Show (48) Episode Title (Some Tag)") or after a dash and before
+// an underscore ("SomeShow&SomeOther-05_SomeEpisodeTitle") are recognized when
+// the numbers in the directory run consecutively. A season folder supplies the
+// season; four-digit years and gaps stay movies.
+func Test_discover_promotes_parenthesized_and_dash_numbered_episodes(t *testing.T) {
+	root := t.TempDir()
+	season_dir := filepath.Join(root, "Shows", "Some Show", "S02")
+	for i := 47; i <= 49; i++ {
+		name := fmt.Sprintf("Some Show (%d) Some Episode Title (Some Tag).mp4", i)
+		write_file(t, filepath.Join(season_dir, name), 2048)
+	}
+	cartoons := filepath.Join(root, "Cartoons")
+	for i := 5; i <= 7; i++ {
+		name := fmt.Sprintf("SomeShow&SomeOther-%02d_SomeEpisodeTitle.mp4", i)
+		write_file(t, filepath.Join(cartoons, name), 2048)
+	}
+	write_file(t, filepath.Join(root, "Other", "SomeShow&SomeOther-10_SomeEpisodeTitle.mp4"), 2048)
+	write_file(t, filepath.Join(root, "Special (1998).mkv"), 2048)
+	write_file(t, filepath.Join(root, "Special (1999).mkv"), 2048)
+
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for i := 47; i <= 49; i++ {
+		assert_series_episode(t, files, fmt.Sprintf("Some Show (%d) Some Episode Title (Some Tag).mp4", i), 2, i)
+	}
+	for i := 5; i <= 7; i++ {
+		assert_series_episode(t, files, fmt.Sprintf("SomeShow&SomeOther-%02d_SomeEpisodeTitle.mp4", i), 1, i)
+	}
+	for _, name := range []string{
+		"SomeShow&SomeOther-10_SomeEpisodeTitle.mp4",
+		"Special (1998).mkv", "Special (1999).mkv",
+	} {
+		assert_movie_file(t, files, name)
+	}
+}
+
+func assert_series_episode(t *testing.T, files []Found_file, name string, season, episode int) {
+	t.Helper()
+	f := find_file_by_name(files, name)
+	if f == nil {
+		t.Fatalf("%s not discovered", name)
+	}
+	if f.Media_type != Series || f.Episode == nil || f.Episode.Season != season || f.Episode.Episode != episode {
+		t.Errorf("%s = %+v, want a series S%dE%d", name, f, season, episode)
+	}
+}
+
+func assert_movie_file(t *testing.T, files []Found_file, name string) {
+	t.Helper()
+	f := find_file_by_name(files, name)
+	if f == nil {
+		t.Fatalf("%s not discovered", name)
+	}
+	if f.Media_type != Movie || f.Episode != nil {
+		t.Errorf("%s = %+v, want a movie without an episode", name, f)
 	}
 }
 

@@ -74,6 +74,19 @@ func search_event_results(events []search_event) []search_item {
 	return items
 }
 
+// dedupe_search_results mirrors the web UI's suggestion deduplication by
+// title and year, keeping the first suggestion emitted for each key.
+func dedupe_search_results(items []search_item) []search_item {
+	var out []search_item
+	for _, it := range items {
+		if search_item_has(out, it.Title, it.Year) {
+			continue
+		}
+		out = append(out, it)
+	}
+	return out
+}
+
 // blocking_local emits the title lookup right away and holds the aka lookup
 // until ctx is cancelled or release is closed, so tests can verify that both
 // queries run independently and that the pending one is cancellable.

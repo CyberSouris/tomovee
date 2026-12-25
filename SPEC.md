@@ -141,12 +141,14 @@ Validation rules:
   a `#`), an absolute zero-padded episode count (`084 ...`), or an absolute
   number after a dash (`One Piece - 465`) are treated as episodes; so is any
   video inside a folder named after its episode (`47 Závan minulosti/`).
-  A zero-padded number that follows a show name (`Show 01 [1080p x265]`)
-  is an episode only when the files of the same pattern in the same
-  directory number consecutive episodes. A name with no season of its own
-  is filed under season 1. Season folders may use the `S2`, `Season 2`,
-  or `Series 2` spellings. Specials (`S00x`, `special` in name) are
-  catalogued but tagged as specials.
+  A standalone 1-3 digit number that follows a show name (`Show 01
+  [1080p x265]`, `Show (48) Episode Title`, `Show-05_Episode_Title`) is an
+  episode only when the files of the same pattern in the same directory
+  number consecutive episodes; four-digit years and release tags are never
+  read as episode numbers. A season folder (`S2`, `Season 2`, `Series 2`)
+  supplies the season, otherwise a name with no season of its own is filed
+  under season 1. Specials (`S00x`, `special` in name) are catalogued but
+  tagged as specials.
 
 ### 6.2 Hash (OpenSubtitles movie hash)
 

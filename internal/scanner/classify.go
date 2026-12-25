@@ -125,11 +125,12 @@ var (
 // Matches "Show.S01E02", "Show.1x02", "Show.season 1 episode 2", the "#01_02"
 // tracker spelling, and collections numbered by an absolute episode count
 // ("084 Bazén.mp4"), and absolute numbers that follow a dash, as in
-// "One Piece - 465". A zero-padded number that follows a show name, as in
-// "Show 01 [1080p x265]", is only an episode when the files of the same
-// pattern in the same directory number consecutive episodes; on its own it
-// is more likely part of a title or a year. Marks season 0 / "specials" as
-// special content. Returns false for movie names.
+// "One Piece - 465". A standalone number that follows a show name, as in
+// "Show 01 [1080p x265]", "Show (48) Episode Title", or "Show-05_Episode",
+// is only an episode when the files of the same pattern in the same directory
+// number consecutive episodes; on its own it is more likely part of a title
+// or a year. Marks season 0 / "specials" as special content. Returns false
+// for movie names.
 // The "NxM" pattern can never swallow resolutions such as "1920x1080" or
 // "1280x720": it must start at a word boundary and its parts are limited to
 // three digits.
@@ -230,46 +231,61 @@ func absolute_episode_span(base string) (start, num int, ok bool) {
 	return 0, 0, false
 }
 
-// standalone_zero_padded_episode finds a zero-padded number token that is not
-// the first token of base, as in "Show 01 [1080p x265]": the "01". Such a
-// number only names an episode together with the other files of the same
-// pattern in the same directory, which number consecutive episodes; on its
-// own it is more likely part of a title or a year ("101 Dalmatias",
-// "Movie 2010", "James Bond 007").
-func standalone_zero_padded_episode(base string) (int, int, bool) {
-	fields := strings.Fields(base)
-	off := 0
-	for i, f := range fields {
-		if i > 0 && is_zero_padded_number(f) {
-			num, _ := strconv.Atoi(f)
-			return off, num, true
+// standalone_episode_number finds the first standalone 1-3 digit number in
+// base that follows a show-name prefix, as in "Show 01 [1080p x265]",
+// "Show (48) Episode Title", or "Show-05_Episode_Title". A number at the very
+// start of the name or attached to letters/digits is skipped, so years and
+// release tags ("Show (1999)", "1080p", "x265", "S02E01") are never seen as
+// episode numbers. The number only names an episode together with the other
+// files of the same pattern in the same directory, which number consecutive
+// episodes; on its own it is more likely part of a title ("James Bond 007").
+func standalone_episode_number(base string) (int, int, bool) {
+	for i := 0; i < len(base); i++ {
+		if !is_ascii_digit(base[i]) {
+			continue
 		}
-		off += len(f) + separators(base[off+len(f):])
+		end := i
+		for end < len(base) && is_ascii_digit(base[end]) {
+			end++
+		}
+		if is_episode_number_token(base, i, end) {
+			num, err := strconv.Atoi(base[i:end])
+			if err == nil && num > 0 {
+				return i, num, true
+			}
+		}
+		i = end - 1
 	}
 	return 0, 0, false
 }
 
-// separators returns how many leading whitespace characters s starts with.
-func separators(s string) int {
-	n := 0
-	for n < len(s) && strings.IndexByte(" \t\n\r", s[n]) >= 0 {
-		n++
-	}
-	return n
-}
-
-// is_zero_padded_number reports whether s is a zero-padded number, such as
-// "01" or "084".
-func is_zero_padded_number(s string) bool {
-	if len(s) < 2 || s[0] != '0' {
+// is_episode_number_token reports whether the digit run base[start:end] is a
+// standalone episode number rather than a year, resolution, or part of a word.
+func is_episode_number_token(base string, start, end int) bool {
+	if end-start > 3 {
 		return false
 	}
-	for i := 0; i < len(s); i++ {
-		if s[i] < '0' || s[i] > '9' {
-			return false
-		}
+	if !has_show_prefix(base[:start]) {
+		return false
 	}
-	return true
+	if start > 0 && is_ascii_alnum(base[start-1]) {
+		return false
+	}
+	return end >= len(base) || !is_ascii_alnum(base[end])
+}
+
+// has_show_prefix reports whether s contains anything besides separators, so
+// the number is preceded by a show name rather than starting the file name.
+func has_show_prefix(s string) bool {
+	return strings.Trim(s, " \t\n\r-_.[]({}") != ""
+}
+
+func is_ascii_digit(b byte) bool {
+	return b >= '0' && b <= '9'
+}
+
+func is_ascii_alnum(b byte) bool {
+	return is_ascii_digit(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z')
 }
 
 // overall_episode_season is the season an absolute-numbered episode is filed

@@ -146,11 +146,12 @@ func (w *discovery_walk) add_file(path, name string, d fs.DirEntry) error {
 }
 
 // expand_absolute_numbered_episodes promotes files whose names carry a
-// standalone zero-padded episode number (as in "Show 01 [1080p x265]")
-// to episodes when the files in the same directory with the same pattern
-// number consecutive episodes. A lone "James Bond 007.mkv", or one among
-// files numbered 1, 2, 8 and 10, does not form such a run, so those files
-// stay movies.
+// standalone episode number after a show name (as in "Show 01 [1080p x265]",
+// "Show (48) Episode Title", or "Show-05_Episode") to episodes when the files
+// in the same directory with the same pattern number consecutive episodes.
+// A lone "James Bond 007.mkv", or one among files numbered 1, 2, 8 and 10,
+// does not form such a run, so those files stay movies. When the files sit in
+// a season folder ("S02"), that folder supplies the season number.
 func (w *discovery_walk) expand_absolute_numbered_episodes() {
 	by_dir := make(map[string][]int)
 	for i := range w.files {
@@ -162,7 +163,7 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 		var prefixes []string
 		for _, idx := range idxs {
 			base := strings.TrimSuffix(w.files[idx].Name, filepath.Ext(w.files[idx].Name))
-			start, num, ok := standalone_zero_padded_episode(base)
+			start, num, ok := standalone_episode_number(base)
 			if !ok || w.files[idx].Episode != nil {
 				continue
 			}
@@ -185,15 +186,27 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 				continue
 			}
 			for _, c := range cs {
-				hint := absolute_episode_hint(c.base, c.start, c.num)
-				w.files[c.idx].Episode = hint
-				w.files[c.idx].Is_special = hint.Is_special
-				w.files[c.idx].Media_type = Series
-				if root := Series_root_of(w.files[c.idx].Path); root != w.opts.Root {
-					w.files[c.idx].Series_root = root
-				}
+				w.promote_absolute_episode(c)
 			}
 		}
+	}
+}
+
+// promote_absolute_episode files one confirmed consecutive-numbered release
+// as an episode, taking the season from its container folder when present.
+func (w *discovery_walk) promote_absolute_episode(c absolute_candidate) {
+	hint := absolute_episode_hint(c.base, c.start, c.num)
+	if season, ok := Season_of(w.files[c.idx].Path); ok {
+		hint.Season = season
+		if season == 0 {
+			hint.Is_special = true
+		}
+	}
+	w.files[c.idx].Episode = hint
+	w.files[c.idx].Is_special = hint.Is_special
+	w.files[c.idx].Media_type = Series
+	if root := Series_root_of(w.files[c.idx].Path); root != w.opts.Root {
+		w.files[c.idx].Series_root = root
 	}
 }
 
@@ -212,7 +225,7 @@ func consecutive_numbers(nums []int) bool {
 }
 
 // absolute_candidate is one file of a directory whose name carries a
-// standalone zero-padded episode number.
+// standalone episode number after a show-name prefix.
 type absolute_candidate struct {
 	idx   int
 	base  string

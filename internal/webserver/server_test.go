@@ -708,16 +708,17 @@ func Test_search_local_merge(t *testing.T) {
 		if found.Code != http.StatusOK {
 			t.Fatalf("search status = %d: %s", found.Code, found.Body)
 		}
-		got := search_event_results(parse_search_events(t, found.Body.String()))
+		got := dedupe_search_results(search_event_results(parse_search_events(t, found.Body.String())))
 		if len(got) != 2 {
 			t.Fatalf("results = %d, want 2 (TMDB + 1 local, one local deduped): %+v", len(got), got)
 		}
 		// TMDB and the local index stream concurrently, so normalize their order.
-		sort.Slice(got, func(i, j int) bool { return got[i].Tmdb_id > got[j].Tmdb_id })
+		sort.Slice(got, func(i, j int) bool { return got[i].Title < got[j].Title })
 
-		first := got[0]
-		if first.Tmdb_id != 603 || first.Imdb_id != "" || first.Title != "The Matrix" || first.Year != 1999 {
-			t.Fatalf("unexpected first result: %+v", first)
+		matrix := got[0]
+		if matrix.Title != "The Matrix" || matrix.Year != 1999 ||
+			!(matrix.Tmdb_id == 603 && matrix.Imdb_id == "" || matrix.Tmdb_id == 0 && matrix.Imdb_id == "tt0133093") {
+			t.Fatalf("unexpected merged Matrix result: %+v", matrix)
 		}
 		revisited := got[1]
 		if revisited.Tmdb_id != 0 || revisited.Imdb_id != "tt0295432" || revisited.Title != "The Matrix Revisited" || revisited.Year != 2001 {

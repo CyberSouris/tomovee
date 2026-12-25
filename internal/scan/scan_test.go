@@ -703,6 +703,70 @@ func Test_run_series_with_anime_numbered_episodes(t *testing.T) {
 	}
 }
 
+// Releases numbered in parentheses after the show name ("Some Show (48) Some
+// Episode Title (Some Tag)") or after a dash/underscore
+// ("SomeShow&SomeOther-05_SomeEpisodeTitle") have no SxxExx marker. Consecutive
+// numbers among the files of one directory still make them episodes of one
+// series, grouped by their show folder, with a season folder supplying the
+// season.
+func Test_run_series_with_consecutive_numbered_releases(t *testing.T) {
+	dir := t.TempDir()
+	const show = "Some Show"
+	base := "Shows/" + show + "/S02"
+	mkdir_all(t, dir, base)
+	for i := 47; i <= 49; i++ {
+		name := fmt.Sprintf("%s (%d) Some Episode Title (Some Tag).mp4", show, i)
+		write_file(t, dir, base+"/"+name, 1000+i)
+	}
+	const short = "SomeShow&SomeOther"
+	base2 := "Cartoons/" + short
+	mkdir_all(t, dir, base2)
+	for i := 5; i <= 7; i++ {
+		name := fmt.Sprintf("%s-%02d_SomeEpisodeTitle.mp4", short, i)
+		write_file(t, dir, base2+"/"+name, 1100+i)
+	}
+
+	store := new_test_store(t)
+	s := new_test_scanner(t, store, dir)
+	result, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if result.New != 6 || result.Found != 6 {
+		t.Fatalf("result = %+v, want the 6 files found and new", result)
+	}
+
+	series, _ := store.List_catalog_entries(context.Background(), database.Catalog_filter{Media_type: "series"})
+	if len(series) != 2 {
+		t.Fatalf("series entries = %+v, want two series", series)
+	}
+	by_title := map[string]int64{}
+	for _, entry := range series {
+		by_title[entry.Title] = entry.Id
+	}
+	assert_series_episodes(t, store, by_title[show], 2, []int{47, 48, 49})
+	assert_series_episodes(t, store, by_title[short], 1, []int{5, 6, 7})
+	if movies, _ := store.List_catalog_entries(context.Background(), database.Catalog_filter{Media_type: "movie"}); len(movies) != 0 {
+		t.Fatalf("movie entries = %+v, want none", movies)
+	}
+}
+
+func assert_series_episodes(t *testing.T, store *database.Store, entry_id int64, season int, want []int) {
+	t.Helper()
+	episodes, err := store.List_episodes(context.Background(), entry_id)
+	if err != nil {
+		t.Fatalf("list episodes: %v", err)
+	}
+	if len(episodes) != len(want) {
+		t.Fatalf("episodes for entry %d = %+v, want %d", entry_id, episodes, len(want))
+	}
+	for i, e := range episodes {
+		if e.Season_number != season || e.Episode_number != want[i] {
+			t.Errorf("episode %d = S%dE%d, want S%dE%d", i, e.Season_number, e.Episode_number, season, want[i])
+		}
+	}
+}
+
 // A video with no episode marker of its own, sitting in a folder named after
 // its episode ("47 Závan minulosti/želvy ninja 47.avi"), must become that
 // episode of the enclosing show rather than its own movie entry.

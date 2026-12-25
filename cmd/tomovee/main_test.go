@@ -14,6 +14,7 @@ import (
 	"github.com/cybersouris/tomovee/internal/config"
 	"github.com/cybersouris/tomovee/internal/database"
 	"github.com/cybersouris/tomovee/internal/imdb_datasets"
+	"github.com/cybersouris/tomovee/internal/matcher"
 	"github.com/cybersouris/tomovee/internal/matching"
 	"github.com/cybersouris/tomovee/internal/metacache"
 	"github.com/cybersouris/tomovee/internal/scanner"
@@ -502,15 +503,16 @@ func Test_load_datasets_attaches_the_index(t *testing.T) {
 	}
 	// attach_datasets is what hands the matcher its offline source, so a local
 	// search proving out means the index is attached and not merely opened.
-	if !p.matcher.Has_local_search() {
-		t.Fatal("matcher has no local search source after load_datasets")
+	if !p.matcher.Has_progressive_search() {
+		t.Fatal("matcher has no progressive search source after load_datasets")
 	}
-	hits, err := p.matcher.Search_local_autocomplete(ctx, "Breaking Bad", 0, scanner.Series, 5)
-	if err != nil {
-		t.Fatalf("Search_local_autocomplete: %v", err)
+	var hits []matcher.Offline_candidate
+	if err := p.matcher.Search_progressive(ctx, "Breaking Bad", 0, scanner.Series,
+		func(batch []matcher.Offline_candidate) { hits = append(hits, batch...) }); err != nil {
+		t.Fatalf("Search_progressive: %v", err)
 	}
 	if len(hits) == 0 {
-		t.Error("local search found nothing in the freshly loaded index")
+		t.Error("progressive search found nothing in the freshly loaded index")
 	}
 	if state := p.status.Snapshot().State; state != imdb_datasets.State_ready {
 		t.Errorf("tracker state = %v, want ready", state)
@@ -545,8 +547,8 @@ func Test_load_datasets_reports_a_bad_path(t *testing.T) {
 		_ = index.Close()
 		t.Error("an index was attached for an unusable datasets path")
 	}
-	if p.matcher.Has_local_search() {
-		t.Error("matcher has a local search source after a failed load")
+	if p.matcher.Has_progressive_search() {
+		t.Error("matcher has a progressive search source after a failed load")
 	}
 	snapshot := p.status.Snapshot()
 	if snapshot.State != imdb_datasets.State_error {

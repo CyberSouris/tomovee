@@ -38,7 +38,7 @@ const (
 	// Build_import reports progress importing one export. Build_progress names
 	// the dataset and counts rows and source bytes imported so far.
 	Build_import Build_step = "import"
-	// Build_fts reports the full-text search index population phase.
+	// Build_fts reports the final index-finalization phase.
 	Build_fts Build_step = "fts"
 	// Build_ready reports that the freshly built index is complete.
 	Build_ready Build_step = "ready"
@@ -118,11 +118,6 @@ func create_schema(db *sql.DB) error {
 			key TEXT PRIMARY KEY,
 			value TEXT NOT NULL
 		)`,
-		`CREATE VIRTUAL TABLE IF NOT EXISTS title_fts USING fts5(
-			id UNINDEXED,
-			key,
-			tokenize = 'unicode61 remove_diacritics 2'
-		)`,
 	}
 	for _, stmt := range stmts {
 		if _, err := db.Exec(stmt); err != nil {
@@ -133,23 +128,6 @@ func create_schema(db *sql.DB) error {
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, schema_version)
 	if err != nil {
 		return fmt.Errorf("imdb_datasets: record schema version: %w", err)
-	}
-	return nil
-}
-
-// populate_fts fills the FTS5 search table from the parsed titles. Primary and
-// original title keys become separate documents so both are searchable; the
-// caller deduplicates results by title id.
-func populate_fts(db *sql.DB) error {
-	if _, err := db.Exec(`
-		INSERT INTO title_fts (id, key)
-		SELECT id, pri_key FROM title WHERE pri_key != ''`); err != nil {
-		return fmt.Errorf("imdb_datasets: index primary titles: %w", err)
-	}
-	if _, err := db.Exec(`
-		INSERT INTO title_fts (id, key)
-		SELECT id, orig_key FROM title WHERE orig_key IS NOT NULL AND orig_key != ''`); err != nil {
-		return fmt.Errorf("imdb_datasets: index original titles: %w", err)
 	}
 	return nil
 }
@@ -293,9 +271,6 @@ func build_index_db_exports(db_path string, logs *slog.Logger, on_progress func(
 		}
 		if on_progress != nil {
 			on_progress(Build_progress{Step: Build_fts})
-		}
-		if err := populate_fts(db); err != nil {
-			return err
 		}
 		return nil
 	}()

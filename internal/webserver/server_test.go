@@ -72,20 +72,30 @@ func (fake_offline) Search(_ context.Context, _ string, _ int, _ scanner.Media_t
 	}}, nil
 }
 
-// fake_local supplies the search box from the local IMDb index, like the real
-// Matcher_source-backed server.
+// fake_local supplies progressive lookups from the local IMDb index, like the
+// real Matcher_source-backed server. Hits without Matched_title come from the
+// primary/original title lookup; hits with one come from the aka lookup.
 type fake_local struct {
 	hits []matcher.Offline_candidate
 }
 
-func (f fake_local) Search_local(_ context.Context, query string, _ int, _ scanner.Media_type, _ int) ([]matcher.Offline_candidate, error) {
+func (f fake_local) matching_hits(query string, aka bool) []matcher.Offline_candidate {
 	var hits []matcher.Offline_candidate
 	for _, hit := range f.hits {
-		if strings.Contains(strings.ToLower(hit.Title), strings.ToLower(query)) {
+		is_aka := hit.Matched_title != "" && hit.Matched_title != hit.Title
+		if is_aka == aka && strings.Contains(strings.ToLower(hit.Matched_title+hit.Title), strings.ToLower(query)) {
 			hits = append(hits, hit)
 		}
 	}
-	return hits, nil
+	return hits
+}
+
+func (f fake_local) Search_titles(_ context.Context, query string, _ int, _ scanner.Media_type) ([]matcher.Offline_candidate, error) {
+	return f.matching_hits(query, false), nil
+}
+
+func (f fake_local) Search_akas(_ context.Context, query string, _ int, _ scanner.Media_type) ([]matcher.Offline_candidate, error) {
+	return f.matching_hits(query, true), nil
 }
 
 func (fake_local) Search(_ context.Context, _ string, _ int, _ scanner.Media_type) ([]matcher.Offline_candidate, error) {
@@ -681,13 +691,10 @@ func Test_manual_match_tmdb_id_falls_back_to_persisted_offline_candidate(t *test
 }
 
 func Test_search_local_merge(t *testing.T) {
-	server, _ := new_test_server(t)
-	server.matcher = matcher.New(matcher.Options{
-		Offline: fake_local{hits: []matcher.Offline_candidate{
-			{Imdb_id: "tt0295432", Title: "The Matrix Revisited", Year: 2001, Media_type: scanner.Movie},
-			{Imdb_id: "tt0133093", Title: "The Matrix", Year: 1999, Media_type: scanner.Movie},
-		}},
-	})
+	server, _ := new_test_server_with(t, fake_metadata{}, fake_local{hits: []matcher.Offline_candidate{
+		{Imdb_id: "tt0133093", Title: "The Matrix", Year: 1999, Media_type: scanner.Movie, Matched_title: "The Matrix"},
+		{Imdb_id: "tt0295432", Title: "The Matrix Revisited", Year: 2001, Media_type: scanner.Movie, Matched_title: "The Matrix Revisited"},
+	}})
 
 	server.metadata = fake_metadata{
 		search_movies: []tmdb.Movie_search_result{
@@ -700,18 +707,16 @@ func Test_search_local_merge(t *testing.T) {
 		if found.Code != http.StatusOK {
 			t.Fatalf("search status = %d: %s", found.Code, found.Body)
 		}
-		got := decode[struct {
-			Results []search_item `json:"results"`
-		}](t, found)
-		if len(got.Results) != 2 {
-			t.Fatalf("results = %d, want 2 (TMDB + 1 local, one local deduped): %+v", len(got.Results), got.Results)
+		got := search_event_results(parse_search_events(t, found.Body.String()))
+		if len(got) != 2 {
+			t.Fatalf("results = %d, want 2 (TMDB + 1 local, one local deduped): %+v", len(got), got)
 		}
 
-		first := got.Results[0]
+		first := got[0]
 		if first.Tmdb_id != 603 || first.Imdb_id != "" || first.Title != "The Matrix" || first.Year != 1999 {
 			t.Fatalf("unexpected first result: %+v", first)
 		}
-		revisited := got.Results[1]
+		revisited := got[1]
 		if revisited.Tmdb_id != 0 || revisited.Imdb_id != "tt0295432" || revisited.Title != "The Matrix Revisited" || revisited.Year != 2001 {
 			t.Fatalf("unexpected merged local result: %+v", revisited)
 		}
@@ -723,11 +728,9 @@ func Test_search_local_merge(t *testing.T) {
 		if local_only.Code != http.StatusOK {
 			t.Fatalf("metadata-less search status = %d, want 200: %s", local_only.Code, local_only.Body)
 		}
-		local_body := decode[struct {
-			Results []search_item `json:"results"`
-		}](t, local_only)
-		if len(local_body.Results) != 1 || local_body.Results[0].Imdb_id != "tt0295432" {
-			t.Fatalf("unexpected local-only results: %+v", local_body.Results)
+		got := search_event_results(parse_search_events(t, local_only.Body.String()))
+		if len(got) != 1 || got[0].Imdb_id != "tt0295432" {
+			t.Fatalf("unexpected local-only results: %+v", got)
 		}
 	})
 }
@@ -744,15 +747,15 @@ func assert_search_result_fields(t *testing.T, results []search_item) {
 	}
 }
 
-func Test_search_autocomplete(t *testing.T) {
+func Test_search_tmdb_stream(t *testing.T) {
 	server, _ := new_test_server(t)
 
 	movie := do_request(t, server, http.MethodGet, "/api/v1/search?q=matrix&media_type=movie", "")
-	body := decode[struct {
-		Results []search_item `json:"results"`
-	}](t, movie)
-	if movie.Code != http.StatusOK || len(body.Results) != 0 {
+	if movie.Code != http.StatusOK {
 		t.Fatalf("movie search = %d: %s", movie.Code, movie.Body)
+	}
+	if got := search_event_results(parse_search_events(t, movie.Body.String())); len(got) != 0 {
+		t.Fatalf("movie search without sources returned results: %+v", got)
 	}
 
 	server.metadata = fake_metadata{
@@ -767,20 +770,18 @@ func Test_search_autocomplete(t *testing.T) {
 	}
 
 	found := do_request(t, server, http.MethodGet, "/api/v1/search?q=matrix&media_type=movie", "")
-	found_body := decode[struct {
-		Results []search_item `json:"results"`
-	}](t, found)
 	if found.Code != http.StatusOK {
 		t.Fatalf("search status = %d: %s", found.Code, found.Body)
 	}
-	assert_search_result_fields(t, found_body.Results)
+	assert_search_result_fields(t, search_event_results(parse_search_events(t, found.Body.String())))
 
 	tv := do_request(t, server, http.MethodGet, "/api/v1/search?q=lost&media_type=series&year=2004", "")
-	tv_body := decode[struct {
-		Results []search_item `json:"results"`
-	}](t, tv)
-	if len(tv_body.Results) != 1 || tv_body.Results[0].Tmdb_id != 160 || tv_body.Results[0].Year != 2004 {
-		t.Fatalf("unexpected tv results: %+v", tv_body.Results)
+	if tv.Code != http.StatusOK {
+		t.Fatalf("tv search status = %d: %s", tv.Code, tv.Body)
+	}
+	tv_results := search_event_results(parse_search_events(t, tv.Body.String()))
+	if len(tv_results) != 1 || tv_results[0].Tmdb_id != 160 || tv_results[0].Year != 2004 {
+		t.Fatalf("unexpected tv results: %+v", tv_results)
 	}
 
 	empty := do_request(t, server, http.MethodGet, "/api/v1/search?media_type=movie", "")

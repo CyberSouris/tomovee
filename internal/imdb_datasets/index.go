@@ -1,6 +1,7 @@
 package imdb_datasets
 
 import (
+	"context"
 	"database/sql"
 	"strings"
 	"unicode"
@@ -20,6 +21,7 @@ type Result struct {
 	Genres          []string
 	Rating          float64
 	Votes           int
+	Matched_title   string
 }
 
 // Episode_ref links an episode's tconst to its position within a series.
@@ -58,7 +60,6 @@ func New_index(titles []Title) *Index {
 	}
 	idx := &Index{db: db}
 	idx.insert_titles(titles)
-	_ = populate_fts(db)
 	return idx
 }
 
@@ -189,7 +190,8 @@ func (idx *Index) Close() error {
 const title_columns = `
 	SELECT t.id, t.title_type, t.primary_title, t.original_title,
 	       t.start_year, t.end_year, t.runtime_minutes, t.genres,
-	       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0)
+	       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+	       t.primary_title AS matched_title
 	FROM title t LEFT JOIN title_rating r ON r.id = t.id`
 
 // Count returns how many catalogued titles the index holds.
@@ -305,46 +307,92 @@ func (idx *Index) Episodes_titles(parent string) []Episode_title {
 	return out
 }
 
-// Search returns the titles whose normalized primary, original, or alternative
-// title equals the normalized query. Results are restricted to the requested
-// media type when want is Movie or Series. A non-zero year filters nothing on
-// its own; callers rank matches by year closeness.
-func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result {
+// Search_titles returns titles whose normalized primary or original title
+// equals the normalized query. It is the first of the two exact lookups used
+// by the automatcher and the manual search; matched_title carries the title
+// that actually matched so callers can score against it.
+func (idx *Index) Search_titles(ctx context.Context, query string, want scanner.Media_type) []Result {
 	key := Normalize_title(query)
 	if key == "" || idx.db == nil {
 		return nil
 	}
-	// Split the predicates into separate index-backed lookups joined with
-	// UNION ALL. A single WHERE with ORs forces a full scan of the title
-	// table for large datasets; each arm below uses its own index (pri_key,
-	// orig_key, and title_aka.key) so the lookup stays an index seek. Result
-	// de-duplication happens in Go below, so duplicates across arms are fine.
-	rows, err := idx.db.Query(`
+	// Each arm uses its own index (title_pri_key / title_orig_key) so the
+	// lookup stays an index seek instead of a full scan of title.
+	rows, err := idx.db.QueryContext(ctx, `
 		SELECT t.id, t.title_type, t.primary_title, t.original_title,
 		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
-		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0)
+		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+		       t.primary_title AS matched_title
 		FROM title t
 		LEFT JOIN title_rating r ON r.id = t.id
 		WHERE t.pri_key = ?
 		UNION ALL
 		SELECT t.id, t.title_type, t.primary_title, t.original_title,
 		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
-		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0)
+		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+		       t.original_title AS matched_title
 		FROM title t
 		LEFT JOIN title_rating r ON r.id = t.id
-		WHERE t.orig_key = ?
-		UNION ALL
-		SELECT t.id, t.title_type, t.primary_title, t.original_title,
-		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
-		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0)
-		FROM title t
-		JOIN title_aka a ON a.title_id = t.id
-		LEFT JOIN title_rating r ON r.id = t.id
-		WHERE a.key = ?`,
-		key, key, key)
+		WHERE t.orig_key = ?`, key, key)
 	if err != nil {
 		return nil
 	}
+	return scan_results(rows, want)
+}
+
+// Search_akas returns titles whose normalized alternative title equals the
+// normalized query. It is the second exact lookup, backed by title_aka_key;
+// matched_title is the normalized aka key, so an exact aka hit scores as an
+// exact match instead of being compared to the primary title.
+func (idx *Index) Search_akas(ctx context.Context, query string, want scanner.Media_type) []Result {
+	key := Normalize_title(query)
+	if key == "" || idx.db == nil {
+		return nil
+	}
+	rows, err := idx.db.QueryContext(ctx, `
+		SELECT t.id, t.title_type, t.primary_title, t.original_title,
+		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
+		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+		       a.key AS matched_title
+		FROM title t
+		JOIN title_aka a ON a.title_id = t.id
+		LEFT JOIN title_rating r ON r.id = t.id
+		WHERE a.key = ?`, key)
+	if err != nil {
+		return nil
+	}
+	return scan_results(rows, want)
+}
+
+// Search runs both exact lookups (primary/original titles and akas) and merges
+// their results, keeping distinct matched titles for the same IMDb id so the
+// automatcher can score every way a title matched and pick the best one.
+func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result {
+	ctx := context.Background()
+	titles := idx.Search_titles(ctx, query, want)
+	akas := idx.Search_akas(ctx, query, want)
+	if len(titles) == 0 {
+		return akas
+	}
+	seen := make(map[string]bool, len(titles)+len(akas))
+	for _, r := range titles {
+		seen[result_key(r)] = true
+	}
+	for _, r := range akas {
+		if !seen[result_key(r)] {
+			titles = append(titles, r)
+		}
+	}
+	return titles
+}
+
+func result_key(r Result) string {
+	return r.Id + "\x00" + r.Matched_title
+}
+
+// scan_results converts rows from either exact lookup into Results, filtering
+// by media type and de-duplicating by title id and matched title.
+func scan_results(rows *sql.Rows, want scanner.Media_type) []Result {
 	defer rows.Close()
 	seen := make(map[string]bool)
 	var out []Result
@@ -354,123 +402,37 @@ func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result 
 			return out
 		}
 		media_type, ok := media_type_of(title.Title_type)
-		if !ok || seen[title.Id] {
+		if !ok {
 			continue
 		}
-		if want == scanner.Movie && media_type != scanner.Movie {
+		if (want == scanner.Movie && media_type != scanner.Movie) ||
+			(want == scanner.Series && media_type != scanner.Series) {
 			continue
 		}
-		if want == scanner.Series && media_type != scanner.Series {
+		key := title.Id + "\x00" + title.Matched_title
+		if seen[key] {
 			continue
 		}
-		seen[title.Id] = true
-		out = append(out, Result{
-			Id:              title.Id,
-			Title:           title.Primary_title,
-			Original_title:  title.Original_title,
-			Year:            title.Start_year,
-			End_year:        title.End_year,
-			Media_type:      media_type,
-			Runtime_minutes: title.Runtime_minutes,
-			Genres:          split_genres(title.Genres),
-			Rating:          title.Average_rating,
-			Votes:           title.Num_votes,
-		})
+		seen[key] = true
+		out = append(out, result_from_title_row(title, media_type))
 	}
 	return out
 }
 
-// Search_autocomplete performs a fuzzy prefix search over the normalized
-// primary and original titles, for the manual-match autocomplete backed by the
-// local IMDb data. Every token of the query is required, but the final token
-// is matched as a prefix, so typing "matrix relo" finds "The Matrix
-// Reloaded". Results are ranked by bm25 relevance then vote count and
-// restricted to the requested media type when want is Movie or Series.
-func (idx *Index) Search_autocomplete(query string, year int, want scanner.Media_type, limit int) []Result {
-	if idx.db == nil {
-		return nil
+func result_from_title_row(title *title_row, media_type scanner.Media_type) Result {
+	return Result{
+		Id:              title.Id,
+		Title:           title.Primary_title,
+		Original_title:  title.Original_title,
+		Year:            title.Start_year,
+		End_year:        title.End_year,
+		Media_type:      media_type,
+		Runtime_minutes: title.Runtime_minutes,
+		Genres:          split_genres(title.Genres),
+		Rating:          title.Average_rating,
+		Votes:           title.Num_votes,
+		Matched_title:   title.Matched_title,
 	}
-	match := fts_match_query(Normalize_title(query))
-	if match == "" {
-		return nil
-	}
-	want_types := `'movie', 'tvMovie', 'tvSpecial', 'tvSeries', 'tvMiniSeries'`
-	switch want {
-	case scanner.Movie:
-		want_types = `'movie', 'tvMovie', 'tvSpecial'`
-	case scanner.Series:
-		want_types = `'tvSeries', 'tvMiniSeries'`
-	}
-	if limit <= 0 || limit > 200 {
-		limit = 20
-	}
-	rows, err := idx.db.Query(`
-		SELECT DISTINCT t.id, t.title_type, t.primary_title, t.original_title,
-		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
-		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0)
-		FROM title_fts f
-		JOIN title t ON t.id = f.id
-		LEFT JOIN title_rating r ON r.id = t.id
-		WHERE title_fts MATCH ?
-		  AND t.title_type IN (`+want_types+`)
-		  AND (? = 0 OR t.start_year = ? OR t.end_year = ?)
-		ORDER BY bm25(title_fts), r.num_votes DESC
-		LIMIT ?`,
-		match, year, year, year, limit)
-	if err != nil {
-		return nil
-	}
-	defer rows.Close()
-	seen := make(map[string]bool)
-	var out []Result
-	for rows.Next() {
-		title, err := scan_title(rows)
-		if err != nil {
-			return out
-		}
-		if seen[title.Id] {
-			continue
-		}
-		seen[title.Id] = true
-		out = append(out, Result{
-			Id:              title.Id,
-			Title:           title.Primary_title,
-			Original_title:  title.Original_title,
-			Year:            title.Start_year,
-			End_year:        title.End_year,
-			Media_type:      media_type_of_result(title.Title_type),
-			Runtime_minutes: title.Runtime_minutes,
-			Genres:          split_genres(title.Genres),
-			Rating:          title.Average_rating,
-			Votes:           title.Num_votes,
-		})
-	}
-	return out
-}
-
-// fts_match_query turns a normalized title into an FTS5 MATCH expression.
-// Tokens are already lowercase alphanumeric (see Normalize_title), so they are
-// safe as bare query terms; the last one is turned into a prefix match so the
-// search completes as the user types.
-func fts_match_query(normalized string) string {
-	tokens := strings.Fields(normalized)
-	if len(tokens) == 0 {
-		return ""
-	}
-	parts := make([]string, 0, len(tokens))
-	for i, token := range tokens {
-		if i == len(tokens)-1 {
-			parts = append(parts, token+"*")
-		} else {
-			parts = append(parts, token)
-		}
-	}
-	return strings.Join(parts, " AND ")
-}
-
-func media_type_of_result(title_type string) scanner.Media_type {
-	media_type, _ := media_type_of(title_type)
-	return media_type
 }
 
 // Normalize_title lower-cases and reduces a title to space-separated
@@ -501,6 +463,7 @@ type title_row struct {
 	Title
 	Average_rating float64
 	Num_votes      int
+	Matched_title  string
 }
 
 type row_scanner interface {
@@ -511,7 +474,7 @@ func scan_title(row row_scanner) (*title_row, error) {
 	var title title_row
 	err := row.Scan(&title.Id, &title.Title_type, &title.Primary_title, &title.Original_title,
 		&title.Start_year, &title.End_year, &title.Runtime_minutes, &title.Genres,
-		&title.Average_rating, &title.Num_votes)
+		&title.Average_rating, &title.Num_votes, &title.Matched_title)
 	if err != nil {
 		return nil, err
 	}

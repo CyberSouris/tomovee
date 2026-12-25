@@ -1448,14 +1448,12 @@ func Test_search_media_type_series(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("search status = %d: %s", rec.Code, rec.Body)
 	}
-	body := decode[struct {
-		Results []search_item `json:"results"`
-	}](t, rec)
-	if len(body.Results) == 0 {
+	got := search_event_results(parse_search_events(t, rec.Body.String()))
+	if len(got) == 0 {
 		t.Fatal("series search returned no results")
 	}
-	if body.Results[0].Title != "The Office" || body.Results[0].Media_type != "series" {
-		t.Errorf("results = %+v", body.Results)
+	if got[0].Title != "The Office" || got[0].Media_type != "series" {
+		t.Errorf("results = %+v", got)
 	}
 }
 
@@ -1499,47 +1497,62 @@ func (failing_search_metadata) Search_tv(context.Context, string, int) ([]tmdb.T
 	return nil, errors.New("tmdb search down")
 }
 
-// Test_search_tmdb_failure_answers_bad_gateway pins the label selection in
-// handle_search: a failing TMDB call is reported through bad_gateway with the
-// media type it searched for.
-func Test_search_tmdb_failure_answers_bad_gateway(t *testing.T) {
+// Test_search_tmdb_failure_streams_error pins error reporting in handle_search:
+// a failing TMDB call is sent as an SSE error event without ending the stream.
+func Test_search_tmdb_failure_streams_error(t *testing.T) {
 	for _, target := range []string{
 		"/api/v1/search?q=matrix",
 		"/api/v1/search?q=matrix&media_type=series",
 	} {
 		server, _ := new_test_server_with(t, failing_search_metadata{}, fake_offline{})
 		rec := do_request(t, server, http.MethodGet, target, "")
-		if rec.Code != http.StatusBadGateway {
-			t.Errorf("GET %s = %d %s, want bad gateway", target, rec.Code, rec.Body.String())
+		if rec.Code != http.StatusOK {
+			t.Errorf("GET %s = %d %s, want 200 SSE", target, rec.Code, rec.Body.String())
+			continue
+		}
+		events := parse_search_events(t, rec.Body.String())
+		if len(events) == 0 || events[0].Event != "error" || events[0].Error == "" {
+			t.Errorf("GET %s events = %+v, want an error event", target, events)
 		}
 	}
 }
 
-// failing_local breaks the local autocomplete source only.
+// failing_local breaks both exact lookups of the local progressive source.
 type failing_local struct{}
 
 func (failing_local) Search(context.Context, string, int, scanner.Media_type) ([]matcher.Offline_candidate, error) {
 	return nil, nil
 }
 
-func (failing_local) Search_local(context.Context, string, int, scanner.Media_type, int) ([]matcher.Offline_candidate, error) {
+func (failing_local) Search_titles(context.Context, string, int, scanner.Media_type) ([]matcher.Offline_candidate, error) {
 	return nil, errors.New("local index broken")
 }
 
-// Test_search_local_failure_answers_bad_gateway pins the local-error branch of
-// handle_search: once TMDB answered, a failing local index is surfaced as a
-// bad gateway rather than swallowed.
-func Test_search_local_failure_answers_bad_gateway(t *testing.T) {
+func (failing_local) Search_akas(context.Context, string, int, scanner.Media_type) ([]matcher.Offline_candidate, error) {
+	return nil, errors.New("local index broken")
+}
+
+// Test_search_local_failure_streams_error pins the local-error branch of
+// handle_search: a failing local index is reported on the SSE stream.
+func Test_search_local_failure_streams_error(t *testing.T) {
 	server, _ := new_test_server_with(t, default_test_metadata(), failing_local{})
 	rec := do_request(t, server, http.MethodGet, "/api/v1/search?q=matrix", "")
-	if rec.Code != http.StatusBadGateway {
-		t.Fatalf("status = %d %s, want bad gateway", rec.Code, rec.Body.String())
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d %s, want 200 SSE", rec.Code, rec.Body.String())
+	}
+	var saw_error bool
+	for _, ev := range parse_search_events(t, rec.Body.String()) {
+		if ev.Event == "error" {
+			saw_error = true
+		}
+	}
+	if !saw_error {
+		t.Errorf("no error event in %s", rec.Body.String())
 	}
 }
 
-// Test_search_caps_results_at_max pins the early break in both search loops:
-// neither TMDB results nor local suggestions may push the response past
-// max_search_results.
+// Test_search_caps_results_at_max pins the cap on each source: neither TMDB
+// results nor local suggestions may exceed max_search_results.
 func Test_search_caps_results_at_max(t *testing.T) {
 	movies := make([]tmdb.Movie_search_result, 0, max_search_results+2)
 	series := make([]tmdb.Tv_search_result, 0, max_search_results+2)
@@ -1553,39 +1566,44 @@ func Test_search_caps_results_at_max(t *testing.T) {
 		target     string
 		metadata   matcher.Metadata_source
 		want_title string
-		local_hit  string
 	}{
-		{"movie", "/api/v1/search?q=film", fake_metadata{search_movies: movies}, "Film 0", "Film Extra"},
-		{"series", "/api/v1/search?q=show&media_type=series", fake_metadata{search_tv: series}, "Show 0", "Show Extra"},
+		{"movie", "/api/v1/search?q=film", fake_metadata{search_movies: movies}, "Film 0"},
+		{"series", "/api/v1/search?q=show&media_type=series", fake_metadata{search_tv: series}, "Show 0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// A local suggestion is waiting for every media type, so the local
-			// loop runs into the cap TMDB already filled and must break
-			// instead of appending.
 			server, _ := new_test_server_with(t, tc.metadata, fake_local{hits: []matcher.Offline_candidate{
-				{Imdb_id: "tt9999999", Title: tc.local_hit, Year: 2001, Media_type: scanner.Movie},
+				{Imdb_id: "tt9999999", Title: "Extra", Year: 2001, Media_type: scanner.Movie},
 			}})
 			rec := do_request(t, server, http.MethodGet, tc.target, "")
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 			}
-			body := decode[struct {
-				Results []catalog_item `json:"results"`
-			}](t, rec)
-			if len(body.Results) != max_search_results {
-				t.Fatalf("results = %d, want the cap of %d", len(body.Results), max_search_results)
+			var tmdb_count, local_count int
+			var first string
+			for _, ev := range parse_search_events(t, rec.Body.String()) {
+				if ev.Source == "tmdb" {
+					tmdb_count += len(ev.Results)
+					if first == "" && len(ev.Results) > 0 {
+						first = ev.Results[0].Title
+					}
+				}
+				if ev.Source == "offline" {
+					local_count += len(ev.Results)
+				}
 			}
-			if body.Results[0].Title != tc.want_title {
-				t.Errorf("first result = %q, want %q", body.Results[0].Title, tc.want_title)
+			if tmdb_count != max_search_results || local_count > max_search_results {
+				t.Fatalf("tmdb = %d, local = %d, want each capped at %d", tmdb_count, local_count, max_search_results)
+			}
+			if first != tc.want_title {
+				t.Errorf("first result = %q, want %q", first, tc.want_title)
 			}
 		})
 	}
 }
 
-// Test_search_local_skips_duplicates_and_respects_cap pins search_local: a
-// local hit that repeats a TMDB result is dropped, new hits are appended, and
-// the loop stops once the cap is reached.
-func Test_search_local_skips_duplicates_and_respects_cap(t *testing.T) {
+// Test_search_local_skips_duplicates pins deduplication between TMDB and local
+// batches: a local hit that repeats a TMDB result is dropped.
+func Test_search_local_skips_duplicates(t *testing.T) {
 	server, _ := new_test_server_with(t,
 		fake_metadata{search_movies: []tmdb.Movie_search_result{{Id: 603, Title: "The Matrix", Release_date: "1999-03-31"}}},
 		fake_local{hits: []matcher.Offline_candidate{
@@ -1597,14 +1615,12 @@ func Test_search_local_skips_duplicates_and_respects_cap(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d %s", rec.Code, rec.Body.String())
 	}
-	body := decode[struct {
-		Results []catalog_item `json:"results"`
-	}](t, rec)
-	if len(body.Results) != 2 {
-		t.Fatalf("results = %+v, want the TMDB hit plus the one new local hit", body.Results)
+	got := search_event_results(parse_search_events(t, rec.Body.String()))
+	if len(got) != 2 {
+		t.Fatalf("results = %+v, want the TMDB hit plus the one new local hit", got)
 	}
-	if body.Results[1].Title != "The Matrix Reloaded" {
-		t.Errorf("second result = %q, want the non-duplicate local hit", body.Results[1].Title)
+	if got[1].Title != "The Matrix Reloaded" {
+		t.Errorf("second result = %q, want the non-duplicate local hit", got[1].Title)
 	}
 }
 

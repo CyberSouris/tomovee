@@ -45,12 +45,13 @@ type Offline_source interface {
 	Search(ctx context.Context, query string, year int, media_type scanner.Media_type) ([]Offline_candidate, error)
 }
 
-// Local_search_source extends Offline_source for sources that can answer fuzzy
-// title lookups against their own data (the local IMDb index). It backs the
-// autocomplete search box so users can find titles even without a TMDB
-// connection.
-type Local_search_source interface {
-	Search_local(ctx context.Context, query string, year int, media_type scanner.Media_type, limit int) ([]Offline_candidate, error)
+// Progressive_source extends Offline_source for sources that can answer their
+// two exact lookups independently: primary/original titles and alternative
+// titles. Manual matching streams each lookup's candidates as soon as it
+// completes, without waiting for the other.
+type Progressive_source interface {
+	Search_titles(ctx context.Context, query string, year int, media_type scanner.Media_type) ([]Offline_candidate, error)
+	Search_akas(ctx context.Context, query string, year int, media_type scanner.Media_type) ([]Offline_candidate, error)
 }
 
 // Offline_resolver is the optional capability of an Offline_source to resolve
@@ -60,37 +61,69 @@ type Offline_resolver interface {
 	Lookup(ctx context.Context, imdb_id string) (*Result, bool)
 }
 
-func (m *Matcher) Has_local_search() bool {
+// Has_progressive_search reports whether the attached offline source supports
+// streaming the two exact lookups separately.
+func (m *Matcher) Has_progressive_search() bool {
 	ref := m.offline.Load()
 	if ref == nil {
 		return false
 	}
-	_, ok := ref.src.(Local_search_source)
+	_, ok := ref.src.(Progressive_source)
 	return ok
 }
 
-// Search_local_autocomplete returns title suggestions for the manual-match
-// search box from the local IMDb index, when one is attached. A missing or
-// non-searchable source yields nil results.
-func (m *Matcher) Search_local_autocomplete(ctx context.Context, query string, year int, media_type scanner.Media_type, limit int) ([]Offline_candidate, error) {
+// Search_progressive runs the primary/original-title and aka lookups in
+// parallel and calls emit once per lookup with its candidates as soon as that
+// lookup finishes. Cancelling ctx aborts the lookup that is still running.
+func (m *Matcher) Search_progressive(ctx context.Context, query string, year int, media_type scanner.Media_type, emit func([]Offline_candidate)) error {
 	ref := m.offline.Load()
 	if ref == nil {
-		return nil, nil
+		return nil
 	}
-	src, ok := ref.src.(Local_search_source)
+	src, ok := ref.src.(Progressive_source)
 	if !ok {
-		return nil, nil
+		return nil
 	}
-	return src.Search_local(ctx, query, year, media_type, limit)
+	run_ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	type batch struct {
+		candidates []Offline_candidate
+		err        error
+	}
+	lookups := []func(context.Context, string, int, scanner.Media_type) ([]Offline_candidate, error){
+		src.Search_titles, src.Search_akas,
+	}
+	results := make(chan batch, len(lookups))
+	for _, lookup := range lookups {
+		go func(fn func(context.Context, string, int, scanner.Media_type) ([]Offline_candidate, error)) {
+			c, err := fn(run_ctx, query, year, media_type)
+			results <- batch{c, err}
+		}(lookup)
+	}
+	for range lookups {
+		select {
+		case <-run_ctx.Done():
+			return run_ctx.Err()
+		case b := <-results:
+			if b.err != nil {
+				return b.err
+			}
+			emit(b.candidates)
+		}
+	}
+	return nil
 }
 
-// Offline_candidate is one local-dataset match.
+// Offline_candidate is one local-dataset match. Matched_title is the primary,
+// original, or alternative title that matched the query, used for scoring.
 type Offline_candidate struct {
-	Imdb_id    string
-	Title      string
-	Year       int
-	Media_type scanner.Media_type
-	Genres     []string
+	Imdb_id       string
+	Title         string
+	Year          int
+	Media_type    scanner.Media_type
+	Genres        []string
+	Matched_title string
 }
 
 // Input describes a single file to identify.
@@ -564,9 +597,13 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 		"title", hint.Title, "year", hint.Year, "count", len(candidates))
 	scored := make([]Candidate, 0, len(candidates))
 	for _, c := range candidates {
-		score := score_match(hint.Title, hint.Year, c.Title, c.Year)
+		reference := c.Matched_title
+		if reference == "" {
+			reference = c.Title
+		}
+		score := score_match(hint.Title, hint.Year, reference, c.Year)
 		m.logger.Debug("match: imdb datasets candidate",
-			"imdb_id", c.Imdb_id, "title", c.Title, "year", c.Year, "score", score)
+			"imdb_id", c.Imdb_id, "title", reference, "year", c.Year, "score", score)
 		scored = append(scored, Candidate{
 			Source:  "imdb-datasets",
 			Imdb_id: c.Imdb_id,

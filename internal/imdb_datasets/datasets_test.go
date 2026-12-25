@@ -170,6 +170,15 @@ func Test_search_by_akas(t *testing.T) {
 	if len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Fatalf("aka search = %+v, want single matrix entry", got)
 	}
+	if got[0].Matched_title != "matrix" {
+		t.Errorf("matched_title = %q, want the normalized aka key", got[0].Matched_title)
+	}
+	if titles := index.Search_titles(context.Background(), "Matrix", scanner.Movie); len(titles) != 0 {
+		t.Errorf("primary/original lookup found an aka hit: %+v", titles)
+	}
+	if akas := index.Search_akas(context.Background(), "Matrix", scanner.Movie); len(akas) != 1 || akas[0].Matched_title != "matrix" {
+		t.Errorf("aka lookup = %+v, want the Matrix aka", akas)
+	}
 }
 
 func Test_open_directory_loads_optional_datasets(t *testing.T) {
@@ -245,84 +254,66 @@ func Test_open_gzip(t *testing.T) {
 	}
 }
 
-func Test_autocomplete_matches_the_last_token_as_a_prefix(t *testing.T) {
+func Test_exact_lookups_report_the_matched_title(t *testing.T) {
 	index := must_index(t)
-	// Every token has to match, but the one being typed is still incomplete.
-	got := index.Search_autocomplete("matrix relo", 0, scanner.Movie, 0)
-	if len(got) != 1 || got[0].Id != "tt0234215" {
-		t.Fatalf("autocomplete = %+v, want the reloaded matrix", got)
+	ctx := context.Background()
+	titles := index.Search_titles(ctx, "The Matrix", scanner.Movie)
+	if len(titles) != 1 || titles[0].Matched_title != "The Matrix" {
+		t.Fatalf("primary title lookup = %+v", titles)
 	}
-	if got[0].Title != "The Matrix Reloaded" || got[0].Year != 2003 {
-		t.Errorf("result = %+v", got[0])
+	originals := index.Search_titles(ctx, "Le Fabuleux Destin d'Amélie Poulain", scanner.Movie)
+	if len(originals) != 1 || originals[0].Matched_title != "Le Fabuleux Destin d'Amélie Poulain" {
+		t.Fatalf("original title lookup = %+v", originals)
 	}
-	// A token that matches nothing rules the whole query out.
-	if got := index.Search_autocomplete("matrix missing", 0, scanner.Movie, 0); len(got) != 0 {
-		t.Errorf("unmatched token = %+v, want nothing", got)
+	if got := index.Search_akas(ctx, "The Matrix", scanner.Movie); len(got) != 0 {
+		t.Errorf("aka lookup on a primary title = %+v, want nothing", got)
 	}
 }
 
-func Test_autocomplete_filters_by_media_type_and_year(t *testing.T) {
+func Test_exact_lookups_filter_by_media_type(t *testing.T) {
 	index := must_index(t)
-	if got := index.Search_autocomplete("breaking", 0, scanner.Movie, 0); len(got) != 0 {
-		t.Errorf("movie autocomplete found a series: %+v", got)
+	ctx := context.Background()
+	if got := index.Search_titles(ctx, "Breaking Bad", scanner.Movie); len(got) != 0 {
+		t.Errorf("movie title lookup found a series: %+v", got)
 	}
-	got := index.Search_autocomplete("breaking", 0, scanner.Series, 0)
+	got := index.Search_titles(ctx, "Breaking Bad", scanner.Series)
 	if len(got) != 1 || got[0].Id != "tt0903747" || got[0].Media_type != scanner.Series {
-		t.Fatalf("series autocomplete = %+v", got)
-	}
-	// A year the title does not carry filters it out, and one it ends on keeps
-	// it: Breaking Bad ran until 2013.
-	if got := index.Search_autocomplete("breaking", 1994, scanner.Series, 0); len(got) != 0 {
-		t.Errorf("wrong year = %+v, want nothing", got)
-	}
-	if got := index.Search_autocomplete("breaking", 2013, scanner.Series, 0); len(got) != 1 {
-		t.Errorf("end year = %+v, want the series", got)
-	}
-	// Callers only ask for a movie or a series; any other value means "no
-	// filter", which is what the search box asks for before the user picks a
-	// type. "The" is on a movie and nothing else, so an unfiltered search finds
-	// the movie and a movie search does too, but the type is not what decides.
-	if got := index.Search_autocomplete("the", 0, scanner.Media_type(-1), 0); len(got) == 0 {
-		t.Error("unfiltered autocomplete found nothing")
+		t.Fatalf("series title lookup = %+v", got)
 	}
 }
 
-func Test_autocomplete_honours_the_limit(t *testing.T) {
-	index := must_index(t)
-	// The dataset has two "Remake" movies; a limit of one must pick one.
-	if got := index.Search_autocomplete("remake", 0, scanner.Movie, 1); len(got) != 1 {
-		t.Fatalf("limited autocomplete = %+v, want one result", got)
+func Test_exact_lookups_without_an_index_or_query(t *testing.T) {
+	ctx := context.Background()
+	empty := New_index(nil)
+	if got := empty.Search_titles(ctx, "matrix", scanner.Movie); got != nil {
+		t.Errorf("title lookup on an empty index = %+v, want nothing", got)
 	}
-	// A limit outside the accepted range falls back to the default instead of
-	// returning everything or nothing.
-	if got := index.Search_autocomplete("remake", 0, scanner.Movie, 0); len(got) != 2 {
-		t.Errorf("default limit = %+v, want both remakes", got)
+	if got := empty.Search_akas(ctx, "matrix", scanner.Movie); got != nil {
+		t.Errorf("aka lookup on an empty index = %+v, want nothing", got)
 	}
-}
-
-func Test_autocomplete_without_an_index_or_query(t *testing.T) {
-	if got := New_index(nil).Search_autocomplete("matrix", 0, scanner.Movie, 0); got != nil {
-		t.Errorf("autocomplete on an empty index = %+v, want nothing", got)
-	}
-	if got := must_index(t).Search_autocomplete("  !? ", 0, scanner.Movie, 0); got != nil {
-		t.Errorf("autocomplete on a punctuation-only query = %+v, want nothing", got)
+	if got := must_index(t).Search_titles(ctx, "  !? ", scanner.Movie); got != nil {
+		t.Errorf("punctuation-only query = %+v, want nothing", got)
 	}
 }
 
-func Test_search_local_source_serves_the_index(t *testing.T) {
-	source := &Matcher_source{index: must_index(t)}
-	got, err := source.Search_local(context.Background(), "matrix", 0, scanner.Movie, 5)
-	if err != nil {
-		t.Fatalf("search local: %v", err)
+func Test_search_progressive_source_serves_both_lookups(t *testing.T) {
+	source := New_matcher_source(must_index(t))
+	ctx := context.Background()
+	got, err := source.Search_titles(ctx, "The Matrix", 0, scanner.Movie)
+	must_no_err(t, err, "title lookup")
+	if len(got) != 1 || got[0].Imdb_id != "tt0133093" {
+		t.Fatalf("title candidates = %+v, want The Matrix", got)
 	}
-	if len(got) != 2 {
-		t.Fatalf("candidates = %+v, want both matrix movies", got)
-	}
-	if got[0].Imdb_id == "" || got[0].Media_type != scanner.Movie {
+	if got[0].Imdb_id == "" || got[0].Media_type != scanner.Movie || got[0].Matched_title == "" {
 		t.Errorf("candidate = %+v", got[0])
 	}
 	if len(got[0].Genres) == 0 {
 		t.Errorf("genres were dropped: %+v", got[0])
+	}
+	akas, err := source.Search_akas(ctx, "matrix", 0, scanner.Movie)
+	must_no_err(t, err, "aka lookup")
+	if len(akas) != 0 {
+		t.Errorf("aka candidates = %+v, want nothing without akas indexed", akas)
 	}
 }
 
@@ -628,6 +619,13 @@ func Test_matcher_source_offline_lookup(t *testing.T) {
 
 	if _, ok := source.Lookup(context.TODO(), "tt9999999"); ok {
 		t.Error("lookup reported found for unknown id")
+	}
+}
+
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
+	if err != nil {
+		t.Fatalf("%s: %v", what, err)
 	}
 }
 

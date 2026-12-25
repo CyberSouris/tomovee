@@ -178,8 +178,8 @@ title the catalog recorded for the entry. Entries that fail are marked
 `needs_lookup` and appear under _Unmatched_ in the UI, where you can pick a
 TMDB/IMDb candidate manually or re-run automatic matching per entry.
 `imdb_datasets_path` (or the background IMDb dataset import) enables the
-offline pass; `api.tmdb_key` enables the TMDB pass including autocomplete
-search.
+offline pass (including alternative titles); `api.tmdb_key` enables the TMDB
+pass and TMDB candidates in the progressive manual search.
 
 === Reclassification
 

@@ -38,7 +38,12 @@ describe('offline IMDb datasets', () => {
   it('serves title searches straight from the index', () => {
     cy.request('/api/v1/search?q=Matrix').then((response) => {
       expect(response.status).to.eq(200);
-      const hits = response.body.results;
+      const hits = String(response.body)
+        .split('\n\n')
+        .flatMap((block) => {
+          const line = block.split('\n').find((one) => one.startsWith('data: '));
+          return line ? JSON.parse(line.slice(6)).results || [] : [];
+        });
       expect(hits.map((hit) => hit.imdb_id), JSON.stringify(hits)).to.include('tt0133093');
       const matrix = hits.find((hit) => hit.imdb_id === 'tt0133093');
       expect(matrix.title).to.eq('The Matrix');

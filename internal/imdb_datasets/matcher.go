@@ -7,8 +7,9 @@ import (
 	"github.com/cybersouris/tomovee/internal/scanner"
 )
 
-// Matcher_source adapts an Index to the matcher.Offline_source interface so a
-// locally loaded title.basics dataset can serve as the offline matching layer.
+// Matcher_source adapts an Index to the matcher.Offline_source and
+// matcher.Progressive_source interfaces so a locally loaded title.basics
+// dataset can serve as the offline matching layer.
 type Matcher_source struct {
 	index *Index
 }
@@ -18,37 +19,37 @@ func New_matcher_source(index *Index) *Matcher_source {
 	return &Matcher_source{index: index}
 }
 
-// Search implements matcher.Offline_source by querying the in-memory index.
+// Search implements matcher.Offline_source by running both exact lookups
+// (primary/original titles and akas) and returning their combined candidates.
 func (s *Matcher_source) Search(_ context.Context, query string, year int, media_type scanner.Media_type) ([]matcher.Offline_candidate, error) {
-	results := s.index.Search(query, year, media_type)
-	out := make([]matcher.Offline_candidate, 0, len(results))
-	for _, r := range results {
-		out = append(out, matcher.Offline_candidate{
-			Imdb_id:    r.Id,
-			Title:      r.Title,
-			Year:       r.Year,
-			Media_type: r.Media_type,
-			Genres:     r.Genres,
-		})
-	}
-	return out, nil
+	return candidates_from_results(s.index.Search(query, year, media_type)), nil
 }
 
-// Search_local implements matcher.Local_search_source by serving fuzzy prefix
-// autocomplete results from the local title index.
-func (s *Matcher_source) Search_local(_ context.Context, query string, year int, media_type scanner.Media_type, limit int) ([]matcher.Offline_candidate, error) {
-	results := s.index.Search_autocomplete(query, year, media_type, limit)
+// Search_titles implements the first half of matcher.Progressive_source:
+// exact primary/original title matches.
+func (s *Matcher_source) Search_titles(ctx context.Context, query string, _ int, media_type scanner.Media_type) ([]matcher.Offline_candidate, error) {
+	return candidates_from_results(s.index.Search_titles(ctx, query, media_type)), nil
+}
+
+// Search_akas implements the second half of matcher.Progressive_source:
+// exact alternative title matches.
+func (s *Matcher_source) Search_akas(ctx context.Context, query string, _ int, media_type scanner.Media_type) ([]matcher.Offline_candidate, error) {
+	return candidates_from_results(s.index.Search_akas(ctx, query, media_type)), nil
+}
+
+func candidates_from_results(results []Result) []matcher.Offline_candidate {
 	out := make([]matcher.Offline_candidate, 0, len(results))
 	for _, r := range results {
 		out = append(out, matcher.Offline_candidate{
-			Imdb_id:    r.Id,
-			Title:      r.Title,
-			Year:       r.Year,
-			Media_type: r.Media_type,
-			Genres:     r.Genres,
+			Imdb_id:       r.Id,
+			Title:         r.Title,
+			Year:          r.Year,
+			Media_type:    r.Media_type,
+			Genres:        r.Genres,
+			Matched_title: r.Matched_title,
 		})
 	}
-	return out, nil
+	return out
 }
 
 // Lookup implements matcher.Offline_resolver so a manual candidate pick can be

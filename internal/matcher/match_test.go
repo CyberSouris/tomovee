@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/cybersouris/tomovee/internal/opensubtitles"
@@ -459,6 +460,24 @@ func Test_match_offline_single_candidate(t *testing.T) {
 	}
 }
 
+func Test_match_offline_scores_against_matched_aka(t *testing.T) {
+	offline := &fake_offline{candidates: []Offline_candidate{{
+		Imdb_id: "tt0133093", Title: "The Matrix", Year: 1999,
+		Media_type: scanner.Movie, Matched_title: "Matrix",
+	}}}
+	m := New(Options{Offline: offline})
+
+	result := m.Match(context.Background(), Input{
+		Path: "/m/Matrix.mkv", File_name: "Matrix.mkv", Kind: scanner.Movie,
+	})
+	if !result.Matched || result.Imdb_id != "tt0133093" {
+		t.Fatalf("expected offline aka match, got %+v", result)
+	}
+	if result.Confidence != 1 {
+		t.Errorf("confidence = %.3f, want 1 for an exact aka match", result.Confidence)
+	}
+}
+
 func Test_match_offline_carries_genres(t *testing.T) {
 	offline := &fake_offline{candidates: []Offline_candidate{{
 		Imdb_id: "tt0086759", Title: "Miami Vice", Year: 1984,
@@ -857,53 +876,94 @@ func Test_resolve_by_imdb_offline_requires_resolver(t *testing.T) {
 	}
 }
 
-// fake_local_offline is an offline source that can also answer the search box,
-// the way the local IMDb index does.
-type fake_local_offline struct {
-	fake_offline
-	queries []string
-}
-
-func (f *fake_local_offline) Search_local(_ context.Context, query string, _ int, _ scanner.Media_type, _ int) ([]Offline_candidate, error) {
-	f.queries = append(f.queries, query)
-	return []Offline_candidate{{
-		Imdb_id: "tt0133093", Title: "The Matrix", Year: 1999, Media_type: scanner.Movie,
-	}}, nil
-}
-
-func Test_has_local_search_needs_a_searchable_source(t *testing.T) {
-	if New(Options{}).Has_local_search() {
-		t.Error("matcher without an offline source reports local search")
-	}
-	plain := New(Options{Offline: &fake_offline{}})
-	if plain.Has_local_search() {
-		t.Error("a source that cannot search locally must not report local search")
-	}
-	if !New(Options{Offline: &fake_local_offline{}}).Has_local_search() {
-		t.Error("a searchable source did not report local search")
-	}
-}
-
-func Test_search_local_autocomplete(t *testing.T) {
-	ctx := context.Background()
-	if got, err := New(Options{}).Search_local_autocomplete(ctx, "matrix", 0, scanner.Movie, 5); err != nil || got != nil {
-		t.Errorf("without a source = %+v, %v, want nothing", got, err)
-	}
-	plain := New(Options{Offline: &fake_offline{}})
-	if got, err := plain.Search_local_autocomplete(ctx, "matrix", 0, scanner.Movie, 5); err != nil || got != nil {
-		t.Errorf("with a plain source = %+v, %v, want nothing", got, err)
-	}
-	local := &fake_local_offline{}
-	m := New(Options{Offline: local})
-	got, err := m.Search_local_autocomplete(ctx, "matrix", 0, scanner.Movie, 5)
+func must_no_err(t *testing.T, err error, what string) {
+	t.Helper()
 	if err != nil {
-		t.Fatalf("autocomplete: %v", err)
+		t.Fatalf("%s: %v", what, err)
 	}
-	if len(got) != 1 || got[0].Imdb_id != "tt0133093" {
-		t.Fatalf("candidates = %+v", got)
+}
+
+// fake_progressive_offline answers the two exact lookups independently, the
+// way the local IMDb index does.
+type fake_progressive_offline struct {
+	fake_offline
+	title_hits []Offline_candidate
+	aka_hits   []Offline_candidate
+	mu         sync.Mutex
+	queries    []string
+}
+
+func (f *fake_progressive_offline) record(query string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queries = append(f.queries, query)
+}
+
+func (f *fake_progressive_offline) Search_titles(_ context.Context, query string, _ int, _ scanner.Media_type) ([]Offline_candidate, error) {
+	f.record("titles:" + query)
+	return f.title_hits, nil
+}
+
+func (f *fake_progressive_offline) Search_akas(_ context.Context, query string, _ int, _ scanner.Media_type) ([]Offline_candidate, error) {
+	f.record("akas:" + query)
+	return f.aka_hits, nil
+}
+
+func Test_has_progressive_search_needs_a_progressive_source(t *testing.T) {
+	if New(Options{}).Has_progressive_search() {
+		t.Error("matcher without an offline source reports progressive search")
 	}
-	if len(local.queries) != 1 || local.queries[0] != "matrix" {
-		t.Errorf("queries = %v, want the user's query passed through", local.queries)
+	plain := New(Options{Offline: &fake_offline{}})
+	if plain.Has_progressive_search() {
+		t.Error("a source that cannot search progressively must not report it")
+	}
+	if !New(Options{Offline: &fake_progressive_offline{}}).Has_progressive_search() {
+		t.Error("a progressive source did not report progressive search")
+	}
+}
+
+func Test_search_progressive_emits_each_lookup_as_it_arrives(t *testing.T) {
+	ctx := context.Background()
+	var batches [][]Offline_candidate
+	emit := func(cands []Offline_candidate) { batches = append(batches, cands) }
+
+	if err := New(Options{}).Search_progressive(ctx, "matrix", 0, scanner.Movie, emit); err != nil || len(batches) != 0 {
+		t.Errorf("without a source = %v, %+v, want nothing", err, batches)
+	}
+	plain := New(Options{Offline: &fake_offline{}})
+	if err := plain.Search_progressive(ctx, "matrix", 0, scanner.Movie, emit); err != nil || len(batches) != 0 {
+		t.Errorf("with a plain source = %v, %+v, want nothing", err, batches)
+	}
+
+	title := Offline_candidate{Imdb_id: "tt0133093", Title: "The Matrix", Year: 1999, Matched_title: "The Matrix"}
+	aka := Offline_candidate{Imdb_id: "tt0234215", Title: "The Matrix Reloaded", Year: 2003, Matched_title: "Matrix"}
+	local := &fake_progressive_offline{title_hits: []Offline_candidate{title}, aka_hits: []Offline_candidate{aka}}
+	m := New(Options{Offline: local})
+	must_no_err(t, m.Search_progressive(ctx, "matrix", 0, scanner.Movie, emit), "progressive search")
+
+	if len(batches) != 2 {
+		t.Fatalf("batches = %+v, want one per lookup", batches)
+	}
+	// Whichever lookup finishes first is emitted first; both must be present.
+	found := map[string]bool{}
+	for _, batch := range batches {
+		if len(batch) != 1 {
+			t.Fatalf("batch = %+v, want one candidate", batch)
+		}
+		found[batch[0].Imdb_id] = true
+	}
+	if !found["tt0133093"] || !found["tt0234215"] {
+		t.Errorf("batches = %+v, want both the title and aka hits", batches)
+	}
+	if len(local.queries) != 2 {
+		t.Fatalf("queries = %v, want both lookups", local.queries)
+	}
+	queries := map[string]bool{}
+	for _, q := range local.queries {
+		queries[q] = true
+	}
+	if !queries["titles:matrix"] || !queries["akas:matrix"] {
+		t.Errorf("queries = %v, want both lookups with the user's query", local.queries)
 	}
 }
 

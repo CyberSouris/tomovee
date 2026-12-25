@@ -108,8 +108,9 @@ var (
 	overall_episode_re = regexp.MustCompile(`^\s*0(\d{1,3})[\s._-]+\S`)
 	// anime_absolute_re matches absolute episode numbers common in anime
 	// releases, e.g. "OP-465", "One Piece - 465", "[Group] Show - 465".
+	// The number may also end the name, so no trailing delimiter is required.
 	// Must be careful not to match years or resolution numbers.
-	anime_absolute_re = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:op|ed|ep|episode)[\s._-]*(\d{1,4})\b|[\s._\-\[\(]\-[\s._-]*(\d{1,3})[\s._\-\]\)]`)
+	anime_absolute_re = regexp.MustCompile(`(?i)(?:^|[\s._\-\[\(])(?:op|ed|ep|episode)[\s._-]*(\d{1,4})\b|[\s._\-\[\(]\-[\s._-]*(\d{1,3})(?:[\s._\-\]\)]|$)`)
 	// numbered_folder_re matches a folder named after an episode by its bare
 	// number, as collections that give every episode its own folder do
 	// ("47 Závan minulosti"). Unlike a file name, a folder carries no release
@@ -123,8 +124,12 @@ var (
 // Parse_episode_series extracts a series/season/episode hint from a file name.
 // Matches "Show.S01E02", "Show.1x02", "Show.season 1 episode 2", the "#01_02"
 // tracker spelling, and collections numbered by an absolute episode count
-// ("084 Bazén.mp4"), and marks season 0 / "specials" as special content.
-// Returns false for movie names.
+// ("084 Bazén.mp4"), and absolute numbers that follow a dash, as in
+// "One Piece - 465". A zero-padded number that follows a show name, as in
+// "Show 01 [1080p x265]", is only an episode when the files of the same
+// pattern in the same directory number consecutive episodes; on its own it
+// is more likely part of a title or a year. Marks season 0 / "specials" as
+// special content. Returns false for movie names.
 // The "NxM" pattern can never swallow resolutions such as "1920x1080" or
 // "1280x720": it must start at a word boundary and its parts are limited to
 // three digits.
@@ -183,34 +188,88 @@ func parse_episode_base(base string) (*Episode_hint, bool) {
 }
 
 func parse_anime_absolute_episode(base string) (*Episode_hint, bool) {
-	m := anime_absolute_re.FindStringSubmatchIndex(base)
-	if m == nil {
+	start, num, ok := absolute_episode_span(base)
+	if !ok {
 		return nil, false
 	}
-	var num int
+	return absolute_episode_hint(base, start, num), true
+}
+
+// absolute_episode_hint builds the hint for a base whose absolute episode
+// number starts at byte offset start.
+func absolute_episode_hint(base string, start, num int) *Episode_hint {
+	hint := &Episode_hint{Season: overall_episode_season, Episode: num}
+	if special_word_re.MatchString(base) {
+		hint.Is_special = true
+	}
+	show := strings.TrimSpace(base[:start])
+	show = strings.Trim(show, " _.-[]{}()")
+	show = clean_separators(show)
+	hint.Show_name = show
+	return hint
+}
+
+// absolute_episode_span finds an absolute episode number in a base that has no
+// season/episode marker: "OP-465", "One Piece - 465". It returns
+// the offset where the show name ends (the start of the number) and the
+// episode number.
+func absolute_episode_span(base string) (start, num int, ok bool) {
+	m := anime_absolute_re.FindStringSubmatchIndex(base)
+	if m == nil {
+		return 0, 0, false
+	}
 	// First capturing group is for OP/EP prefix, second is for bare - number
 	for i := 2; i < len(m) && i+1 < len(m); i += 2 {
 		if m[i] < 0 {
 			continue
 		}
-		n, _ := strconv.Atoi(base[m[i]:m[i+1]])
-		if n > 0 {
-			num = n
-			break
+		if n, err := strconv.Atoi(base[m[i]:m[i+1]]); err == nil && n > 0 {
+			return m[0], n, true
 		}
 	}
-	if num == 0 {
-		return nil, false
+	return 0, 0, false
+}
+
+// standalone_zero_padded_episode finds a zero-padded number token that is not
+// the first token of base, as in "Show 01 [1080p x265]": the "01". Such a
+// number only names an episode together with the other files of the same
+// pattern in the same directory, which number consecutive episodes; on its
+// own it is more likely part of a title or a year ("101 Dalmatias",
+// "Movie 2010", "James Bond 007").
+func standalone_zero_padded_episode(base string) (int, int, bool) {
+	fields := strings.Fields(base)
+	off := 0
+	for i, f := range fields {
+		if i > 0 && is_zero_padded_number(f) {
+			num, _ := strconv.Atoi(f)
+			return off, num, true
+		}
+		off += len(f) + separators(base[off+len(f):])
 	}
-	hint := &Episode_hint{Season: overall_episode_season, Episode: num, Is_special: false}
-	if special_word_re.MatchString(base) {
-		hint.Is_special = true
+	return 0, 0, false
+}
+
+// separators returns how many leading whitespace characters s starts with.
+func separators(s string) int {
+	n := 0
+	for n < len(s) && strings.IndexByte(" \t\n\r", s[n]) >= 0 {
+		n++
 	}
-	show := strings.TrimSpace(base[0:m[0]])
-	show = strings.Trim(show, " _.-[]{}()")
-	show = clean_separators(show)
-	hint.Show_name = show
-	return hint, true
+	return n
+}
+
+// is_zero_padded_number reports whether s is a zero-padded number, such as
+// "01" or "084".
+func is_zero_padded_number(s string) bool {
+	if len(s) < 2 || s[0] != '0' {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // overall_episode_season is the season an absolute-numbered episode is filed

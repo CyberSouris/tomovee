@@ -137,13 +137,16 @@ Validation rules:
   `< 50 MB` for movies; confirm during implementation) that are unlikely to be
   real content.
 - Series detection: filenames matching `S01E02`/`S01.E02`, `1x02`,
-  `season 1 episode 2`, the tracker style `#01_02` (season and episode after a
-  `#`), or an absolute zero-padded episode count (`084 ...`) are treated as
-  episodes; so is any video inside a folder named after its episode
-  (`47 Závan minulosti/`). A name with no season of its own is filed under
-  season 1. Season folders may use the `S2`, `Season 2`, or `Series 2`
-  spellings. Specials (`S00x`, `special` in name) are catalogued but tagged as
-  specials.
+  `season 1 episode 2`, the tracker style `#01_02` (season and episode after
+  a `#`), an absolute zero-padded episode count (`084 ...`), or an absolute
+  number after a dash (`One Piece - 465`) are treated as episodes; so is any
+  video inside a folder named after its episode (`47 Závan minulosti/`).
+  A zero-padded number that follows a show name (`Show 01 [1080p x265]`)
+  is an episode only when the files of the same pattern in the same
+  directory number consecutive episodes. A name with no season of its own
+  is filed under season 1. Season folders may use the `S2`, `Season 2`,
+  or `Series 2` spellings. Specials (`S00x`, `special` in name) are
+  catalogued but tagged as specials.
 
 ### 6.2 Hash (OpenSubtitles movie hash)
 

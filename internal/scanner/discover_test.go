@@ -2,6 +2,7 @@ package scanner
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
@@ -80,6 +81,62 @@ func Test_discover_recursive_default(t *testing.T) {
 			}
 		}
 	}
+}
+
+// Files in one directory whose names carry standalone zero-padded numbers
+// (as in "Some Group] Show 01 [1080p x265]") become episodes only when the
+// numbers run consecutively; a lone "James Bond 007.mkv" or a set numbered
+// 1, 2, 007, 8 and 10 does not.
+func Test_discover_promotes_consecutive_absolute_numbered_files(t *testing.T) {
+	root := t.TempDir()
+	for i := 1; i <= 3; i++ {
+		name := fmt.Sprintf("Some Group] Some Show %02d [1080p x265].mkv", i)
+		write_file(t, filepath.Join(root, "Some Show", name), 2048)
+	}
+	write_file(t, filepath.Join(root, "James Bond 007.mkv"), 2048)
+	for _, name := range []string{"Part 1.mkv", "Part 2.mkv", "Part 007.mkv", "Part 8.mkv", "Part 10.mkv"} {
+		write_file(t, filepath.Join(root, "Parts", name), 2048)
+	}
+
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+
+	for i, name := range []string{
+		"Some Group] Some Show 01 [1080p x265].mkv",
+		"Some Group] Some Show 02 [1080p x265].mkv",
+		"Some Group] Some Show 03 [1080p x265].mkv",
+	} {
+		f := find_file_by_name(files, name)
+		if f == nil {
+			t.Fatalf("%s not discovered", name)
+		}
+		if f.Media_type != Series || f.Episode == nil || f.Episode.Episode != i+1 {
+			t.Errorf("%s = %v, want a series episode %d", name, f, i+1)
+		}
+	}
+	for _, name := range []string{
+		"James Bond 007.mkv",
+		"Part 1.mkv", "Part 2.mkv", "Part 007.mkv", "Part 8.mkv", "Part 10.mkv",
+	} {
+		f := find_file_by_name(files, name)
+		if f == nil {
+			t.Fatalf("%s not discovered", name)
+		}
+		if f.Media_type != Movie || f.Episode != nil {
+			t.Errorf("%s = %v, want a movie without an episode", name, f)
+		}
+	}
+}
+
+func find_file_by_name(files []Found_file, name string) *Found_file {
+	for i := range files {
+		if files[i].Name == name {
+			return &files[i]
+		}
+	}
+	return nil
 }
 
 func Test_discover_sets_series_root(t *testing.T) {

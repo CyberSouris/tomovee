@@ -53,6 +53,7 @@ func Discover(ctx context.Context, opts Discover_options) ([]Found_file, error) 
 	if err := filepath.WalkDir(root, w.visit); err != nil {
 		return w.files, err
 	}
+	w.expand_absolute_numbered_episodes()
 	if len(w.errs) > 0 {
 		sort.Strings(w.errs)
 		return w.files, fmt.Errorf("discovery reported %d problem(s): %s", len(w.errs), strings.Join(w.errs, "; "))
@@ -142,6 +143,81 @@ func (w *discovery_walk) add_file(path, name string, d fs.DirEntry) error {
 		Series_root: series_root,
 	})
 	return nil
+}
+
+// expand_absolute_numbered_episodes promotes files whose names carry a
+// standalone zero-padded episode number (as in "Show 01 [1080p x265]")
+// to episodes when the files in the same directory with the same pattern
+// number consecutive episodes. A lone "James Bond 007.mkv", or one among
+// files numbered 1, 2, 8 and 10, does not form such a run, so those files
+// stay movies.
+func (w *discovery_walk) expand_absolute_numbered_episodes() {
+	by_dir := make(map[string][]int)
+	for i := range w.files {
+		dir := filepath.Dir(w.files[i].Path)
+		by_dir[dir] = append(by_dir[dir], i)
+	}
+	for _, idxs := range by_dir {
+		groups := make(map[string][]absolute_candidate)
+		var prefixes []string
+		for _, idx := range idxs {
+			base := strings.TrimSuffix(w.files[idx].Name, filepath.Ext(w.files[idx].Name))
+			start, num, ok := standalone_zero_padded_episode(base)
+			if !ok || w.files[idx].Episode != nil {
+				continue
+			}
+			prefix := base[:start]
+			if _, seen := groups[prefix]; !seen {
+				prefixes = append(prefixes, prefix)
+			}
+			groups[prefix] = append(groups[prefix], absolute_candidate{
+				idx: idx, base: base, start: start, num: num,
+			})
+		}
+		for _, prefix := range prefixes {
+			cs := groups[prefix]
+			nums := make([]int, len(cs))
+			for i, c := range cs {
+				nums[i] = c.num
+			}
+			sort.Ints(nums)
+			if !consecutive_numbers(nums) {
+				continue
+			}
+			for _, c := range cs {
+				hint := absolute_episode_hint(c.base, c.start, c.num)
+				w.files[c.idx].Episode = hint
+				w.files[c.idx].Is_special = hint.Is_special
+				w.files[c.idx].Media_type = Series
+				if root := Series_root_of(w.files[c.idx].Path); root != w.opts.Root {
+					w.files[c.idx].Series_root = root
+				}
+			}
+		}
+	}
+}
+
+// consecutive_numbers reports whether the sorted numbers run
+// consecutively, which needs at least two of them.
+func consecutive_numbers(nums []int) bool {
+	if len(nums) < 2 {
+		return false
+	}
+	for i := 1; i < len(nums); i++ {
+		if nums[i] != nums[i-1]+1 {
+			return false
+		}
+	}
+	return true
+}
+
+// absolute_candidate is one file of a directory whose name carries a
+// standalone zero-padded episode number.
+type absolute_candidate struct {
+	idx   int
+	base  string
+	start int
+	num   int
 }
 
 func is_excluded(path string, patterns []string) bool {

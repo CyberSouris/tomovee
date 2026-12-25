@@ -660,6 +660,49 @@ func Test_run_series_with_absolute_numbered_episodes(t *testing.T) {
 	}
 }
 
+// Anime-style releases name every episode by an absolute number that follows
+// the show name, with release tags after it ("Some Group] Show 01
+// [1080p x265]"). Those files must group into one series with the episode
+// numbers from their names, not become one movie each.
+func Test_run_series_with_anime_numbered_episodes(t *testing.T) {
+	dir := t.TempDir()
+	const show = "Some Show"
+	base := "Series/" + show
+	mkdir_all(t, dir, base)
+	for i := 1; i <= 3; i++ {
+		name := fmt.Sprintf("Some Group] %s %02d [1080p x265].mkv", show, i)
+		write_file(t, dir, base+"/"+name, 1000+i)
+	}
+
+	store := new_test_store(t)
+	s := new_test_scanner(t, store, dir)
+
+	result, err := s.Run(context.Background())
+	if err != nil {
+		t.Fatalf("run: %v", err)
+	}
+	if result.New != 3 || result.Found != 3 {
+		t.Fatalf("result = %+v, want the 3 files found and new", result)
+	}
+
+	series, _ := store.List_catalog_entries(context.Background(), database.Catalog_filter{Media_type: "series"})
+	if len(series) != 1 || series[0].Title != show {
+		t.Fatalf("series entries = %+v, want one %q", series, show)
+	}
+	episodes, _ := store.List_episodes(context.Background(), series[0].Id)
+	if len(episodes) != 3 {
+		t.Fatalf("episodes = %+v, want all 3 numbered episodes", episodes)
+	}
+	for i, e := range episodes {
+		if e.Season_number != 1 || e.Episode_number != i+1 {
+			t.Errorf("episode %d = S%dE%d, want S1E%d", i, e.Season_number, e.Episode_number, i+1)
+		}
+	}
+	if movies, _ := store.List_catalog_entries(context.Background(), database.Catalog_filter{Media_type: "movie"}); len(movies) != 0 {
+		t.Fatalf("movie entries = %+v, want none", movies)
+	}
+}
+
 // A video with no episode marker of its own, sitting in a folder named after
 // its episode ("47 Závan minulosti/želvy ninja 47.avi"), must become that
 // episode of the enclosing show rather than its own movie entry.

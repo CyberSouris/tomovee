@@ -716,8 +716,10 @@ func Test_search_local_merge(t *testing.T) {
 		sort.Slice(got, func(i, j int) bool { return got[i].Title < got[j].Title })
 
 		matrix := got[0]
-		if matrix.Title != "The Matrix" || matrix.Year != 1999 ||
-			!(matrix.Tmdb_id == 603 && matrix.Imdb_id == "" || matrix.Tmdb_id == 0 && matrix.Imdb_id == "tt0133093") {
+		// Either the TMDB result or the local index reading can come first.
+		tmdb_hit := matrix.Tmdb_id == 603 && matrix.Imdb_id == ""
+		local_hit := matrix.Tmdb_id == 0 && matrix.Imdb_id == "tt0133093"
+		if matrix.Title != "The Matrix" || matrix.Year != 1999 || (!tmdb_hit && !local_hit) {
 			t.Fatalf("unexpected merged Matrix result: %+v", matrix)
 		}
 		revisited := got[1]

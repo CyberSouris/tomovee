@@ -97,7 +97,7 @@ type blocking_local struct {
 	cancelled chan struct{}
 }
 
-func (b *blocking_local) Search(context.Context, string, int, scanner.Media_type) ([]matcher.Offline_candidate, error) {
+func (*blocking_local) Search(context.Context, string, int, scanner.Media_type) ([]matcher.Offline_candidate, error) {
 	return nil, nil
 }
 
@@ -127,7 +127,7 @@ func Test_search_streams_partial_results_before_the_other_query(t *testing.T) {
 	defer http_server.Close()
 
 	ctx, cancel := context.WithCancel(context.Background())
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, http_server.URL+"/api/v1/search?q=matrix&media_type=movie", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, http_server.URL+"/api/v1/search?q=matrix&media_type=movie", http.NoBody)
 	must_no_err(t, err, "new request")
 	resp, err := http.DefaultClient.Do(req)
 	must_no_err(t, err, "start search")

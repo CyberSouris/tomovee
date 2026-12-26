@@ -423,6 +423,38 @@ func setup_poster_cache(cfg *config.Config, logger *slog.Logger) (*poster_cache.
 	}), nil
 }
 
+func sync_library_index(logger *slog.Logger, index *library_search.Index) {
+	if err := index.Sync(context.Background()); err != nil {
+		logger.Warn("library search cache build failed", "error", err)
+	}
+}
+
+func start_matching_if_configured(logger *slog.Logger, cfg *config.Config, server *webserver.Server) {
+	if cfg.Match_on_start && matching_configured(cfg) {
+		logger.Info("starting background matching at startup")
+		server.Auto_match()
+	}
+}
+
+func start_watcher(ctx context.Context, logger *slog.Logger, cfg *config.Config,
+	store *database.Store, runner *scan.Scanner, server *webserver.Server) {
+	w := watcher.New(store, runner, watcher.Options{
+		Default_enabled: cfg.Watch_enabled,
+		Logger:          logger,
+		Run_scan:        server.Watch_scan,
+	})
+	if err := w.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+		logger.Warn("folder watcher stopped", "error", err)
+	}
+}
+
+func start_http_server(logger *slog.Logger, cfg *config.Config, http_server *http.Server, errs chan<- error) {
+	logger.Info("serving", "listen", cfg.Listen, "bind", http_server.Addr, "web_ui", true)
+	if err := http_server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		errs <- err
+	}
+}
+
 func cmd_serve(args []string) error {
 	cfg, logger, db, store, err := init_server(args)
 	if err != nil {
@@ -458,11 +490,7 @@ func cmd_serve(args []string) error {
 	library_index := library_search.Open(library_search.Default_db_path(), store, logger)
 	defer library_index.Close()
 	pipe.library_search = library_index
-	go func() {
-		if err := library_index.Sync(context.Background()); err != nil {
-			logger.Warn("library search cache build failed", "error", err)
-		}
-	}()
+	go sync_library_index(logger, library_index)
 
 	// start_matching kicks off an automatic matching run; it is assigned after
 	// the webserver exists, but the Stream_datasets hook below can be triggered
@@ -489,25 +517,11 @@ func cmd_serve(args []string) error {
 		},
 	})
 
-	start_matching = func() {
-		if cfg.Match_on_start && matching_configured(cfg) {
-			logger.Info("starting background matching at startup")
-			server.Auto_match()
-		}
-	}
+	start_matching = func() { start_matching_if_configured(logger, cfg, server) }
 
 	watch_ctx, stop_watch := context.WithCancel(context.Background())
 	defer stop_watch()
-	go func() {
-		w := watcher.New(store, runner, watcher.Options{
-			Default_enabled: cfg.Watch_enabled,
-			Logger:          logger,
-			Run_scan:        server.Watch_scan,
-		})
-		if err := w.Run(watch_ctx); err != nil && !errors.Is(err, context.Canceled) {
-			logger.Warn("folder watcher stopped", "error", err)
-		}
-	}()
+	go start_watcher(watch_ctx, logger, cfg, store, runner, server)
 
 	bind := listen_address(cfg.Listen)
 	http_server := &http.Server{
@@ -517,12 +531,7 @@ func cmd_serve(args []string) error {
 	}
 
 	errs := make(chan error, 1)
-	go func() {
-		logger.Info("serving", "listen", cfg.Listen, "bind", bind, "web_ui", true)
-		if err := http_server.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			errs <- err
-		}
-	}()
+	go start_http_server(logger, cfg, http_server, errs)
 
 	// Building an imdb datasets index can take minutes and peg a core, so it
 	// must not delay the web service. Load it in the background and start the

@@ -1371,3 +1371,107 @@ func Test_reclassify_movie_to_series_flat_in_library_root_stays_single(t *testin
 		t.Errorf("entry = %+v, want a plain flipped series with its filename title", entry)
 	}
 }
+
+// A bulk match or forced rematch must leave the same candidate shortlist a
+// single-entry retry produces, so a series folder is never left with an empty
+// picker after "Force rematch".
+func Test_bulk_and_force_match_persist_candidates(t *testing.T) {
+	service, store := new_offline_service(t, fake_offline_miss{})
+	ctx := context.Background()
+	id := add_movie(t, store, "The Matrix", nil)
+
+	result, err := service.Run(ctx, nil, nil)
+	must_no_err(t, err, "run")
+	if result.Unmatched != 1 || result.Candidates != 1 {
+		t.Fatalf("result = %+v, want 1 unmatched with 1 candidate", result)
+	}
+	cands, err := store.List_candidates(ctx, id)
+	must_no_err(t, err, "list candidates")
+	if len(cands) != 1 || cands[0].Imdb_id != "tt9999999" || cands[0].Media_type != "movie" {
+		t.Fatalf("candidates after run = %+v, want one low-confidence movie candidate", cands)
+	}
+
+	// Force drops the shortlist before re-evaluating, so it has to rebuild it.
+	result, err = service.Run_force_rematch(ctx, nil, nil)
+	must_no_err(t, err, "force rematch")
+	if result.Unmatched != 1 || result.Candidates != 1 {
+		t.Fatalf("force result = %+v, want 1 unmatched with 1 candidate", result)
+	}
+	cands, err = store.List_candidates(ctx, id)
+	must_no_err(t, err, "list candidates after force")
+	if len(cands) != 1 || cands[0].Imdb_id != "tt9999999" {
+		t.Fatalf("candidates after force = %+v", cands)
+	}
+	applied, retry, err := service.Rematch_one(ctx, id)
+	must_no_err(t, err, "rematch one")
+	if applied || len(retry) != 1 || retry[0].Imdb_id != "tt9999999" {
+		t.Fatalf("retry = %v, %+v, want the same candidate", applied, retry)
+	}
+}
+
+// exact_title_metadata only answers for the show's recorded title, not its
+// folder or file name, so it pins that a forced pass matches with the same
+// lookup names as a single-entry retry before clearing the old match.
+type exact_title_metadata struct{}
+
+func (exact_title_metadata) Search_movie(context.Context, string, int) ([]tmdb.Movie_search_result, error) {
+	return nil, nil
+}
+
+func (exact_title_metadata) Search_tv(_ context.Context, query string, _ int) ([]tmdb.Tv_search_result, error) {
+	if query != "Real Show" {
+		return nil, nil
+	}
+	return []tmdb.Tv_search_result{{Id: 1396, Name: "Real Show", First_air_date: "2008-01-20"}}, nil
+}
+
+func (exact_title_metadata) Movie_details(context.Context, int) (*tmdb.Movie_details, error) {
+	return &tmdb.Movie_details{}, nil
+}
+
+func (exact_title_metadata) Tv_details(context.Context, int) (*tmdb.Tv_details, error) {
+	return &tmdb.Tv_details{
+		Id: 1396, Imdb_id: "tt0903747", Name: "Real Show",
+		Original_name: "Real Show", First_air_date: "2008-01-20",
+	}, nil
+}
+
+func (exact_title_metadata) Find_by_imdb(context.Context, string) (*tmdb.Find_result, error) {
+	return &tmdb.Find_result{}, nil
+}
+
+func Test_force_rematch_matches_using_recorded_title(t *testing.T) {
+	ctx := context.Background()
+	d, err := database.Open(":memory:")
+	must_no_err(t, err, "open database")
+	t.Cleanup(func() { _ = d.Close() })
+	store := database.New_store(d)
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	m := matcher.New(matcher.Options{Metadata: exact_title_metadata{}, Logger: logger})
+	service := matching.New(store, m, nil, logger)
+
+	entry_id, err := store.Upsert_catalog_entry(ctx, database.Catalog_entry{
+		Media_type: "series", Title: "Real Show", Imdb_id: "tt0903747",
+	})
+	must_no_err(t, err, "upsert entry")
+	episode_id, err := store.Upsert_episode(ctx, database.Episode{
+		Catalog_entry_id: entry_id, Season_number: 1, Episode_number: 1,
+	})
+	must_no_err(t, err, "upsert episode")
+	_, err = store.Save_version(ctx, database.Version{
+		Catalog_entry_id: entry_id, Episode_id: episode_id,
+		File_path: "Local Folder/S01E01.mkv", Size_bytes: 9000, Status: "matched",
+	})
+	must_no_err(t, err, "save version")
+
+	result, err := service.Run_force_rematch(ctx, nil, nil)
+	must_no_err(t, err, "force rematch")
+	if result.Total != 1 || result.Matched != 1 {
+		t.Fatalf("result = %+v, want one direct match", result)
+	}
+	entry, err := store.Get_catalog_entry(ctx, entry_id)
+	must_no_err(t, err, "get entry")
+	if !entry.Matched || entry.Title != "Real Show" || entry.Imdb_id != "tt0903747" {
+		t.Errorf("entry = %+v, want matched Real Show", entry)
+	}
+}

@@ -129,8 +129,9 @@ func (m *Matching) Run_force_rematch(ctx context.Context, libraries []string, pr
 
 // run_entries matches a bounded worker pool over the given entries and reports
 // per-entry progress, ending with a "done" phase so SSE subscribers know the run
-// finished. force makes each entry drop its previous match before it is
-// re-evaluated. See Run_force_rematch.
+// finished. force drops each entry's previous match before applying the new
+// result, while matching itself uses the exact same lookup names as a
+// single-entry retry. See Run_force_rematch.
 func (m *Matching) run_entries(ctx context.Context, entries []database.Catalog_entry, force bool, progress func(Progress)) *Result {
 	result := &Result{}
 	result.Total = len(entries)
@@ -160,7 +161,7 @@ func (m *Matching) run_entries(ctx context.Context, entries []database.Catalog_e
 		go func() {
 			defer wg.Done()
 			for entry := range jobs {
-				ok, err := m.match_entry(ctx, entry, force)
+				ok, cands, err := m.match_entry(ctx, entry, force)
 				if err != nil {
 					m.logger.Warn("matching: entry failed", "title", entry.Title, "error", err)
 				}
@@ -173,6 +174,7 @@ func (m *Matching) run_entries(ctx context.Context, entries []database.Catalog_e
 				} else {
 					unmatched++
 					result.Unmatched++
+					result.Candidates += cands
 				}
 				done++
 				p := Progress{
@@ -217,66 +219,103 @@ send_loop:
 // match_entry identifies one catalog entry and persists the result. It uses
 // the largest stored version so the OpenSubtitles hash can be looked up without
 // touching the file again. When force is set the entry's previous match is
-// dropped first, so the new result replaces it completely and an entry that no
-// longer matches ends up unmatched instead of keeping its stale match.
-func (m *Matching) match_entry(ctx context.Context, entry database.Catalog_entry, force bool) (bool, error) {
+// dropped before applying the new result, without changing the lookup names:
+// a forced pass therefore sees exactly what a single-entry retry sees, and an
+// ambiguous result leaves its candidate shortlist behind for manual review.
+// It returns whether a match was applied and how many candidates were stored.
+func (m *Matching) match_entry(ctx context.Context, entry database.Catalog_entry, force bool) (bool, int, error) {
 	version, ok, err := m.largest_version(ctx, entry)
 	if err != nil {
-		return false, err
+		return false, 0, err
+	}
+	var match *matcher.Result
+	if ok {
+		kind := scanner.Movie
+		if entry.Media_type == "series" {
+			kind = scanner.Series
+		}
+		match = m.matcher.Match(ctx, match_input(version, kind, lookup_names(entry, version)))
+		m.logger.Debug("matching: entry done",
+			"title", entry.Title, "matched", match.Matched, "source", match.Source)
 	}
 	if force {
-		title, year := entry.Title, entry.Release_year
-		if ok {
-			title, year = scanned_title_year(entry, version)
+		if err := m.reset_for_force(ctx, entry, version, ok); err != nil {
+			return false, 0, err
 		}
-		if title == "" {
-			title = entry.Title
-		}
-		if err := m.store.Reset_entry_match(ctx, entry.Id, title, year); err != nil {
-			return false, err
-		}
-		// Feed the rebuilt name back into the lookup: absolute-path series (the
-		// legacy rows lookup_name cannot resolve from a folder) are matched by
-		// the entry title, which we just replaced with the scanned one.
-		entry.Title = title
-		entry.Release_year = year
 	}
 	if !ok {
-		return false, nil
+		return false, 0, nil
 	}
-
-	kind := scanner.Movie
-	if entry.Media_type == "series" {
-		kind = scanner.Series
-	}
-	match := m.matcher.Match(ctx, match_input(version, kind, lookup_names(entry, version)))
-	m.logger.Debug("matching: entry done",
-		"title", entry.Title, "matched", match.Matched, "source", match.Source)
-
 	if !match.Matched {
-		return false, nil
+		// Entries that keep an accepted match (a plain rematch of a matched
+		// title) are left exactly as they were; every pending entry gets the
+		// shortlist its match attempt produced, just like a single-entry retry.
+		if !force && entry.Matched {
+			return false, 0, nil
+		}
+		if err := m.store.Replace_candidates(ctx, entry.Id, Candidates_to_db(entry.Media_type, match.Candidates)); err != nil {
+			return false, 0, err
+		}
+		return false, len(match.Candidates), nil
 	}
+	if err := m.apply_match(ctx, entry, match); err != nil {
+		return false, 0, err
+	}
+	return true, 0, nil
+}
 
+// reset_for_force drops match-derived state and restores the title/year a scan
+// would have derived from the files, so an entry that stays unmatched falls back
+// to its raw name instead of the title of the match it just lost.
+func (m *Matching) reset_for_force(ctx context.Context, entry database.Catalog_entry, version database.Version, ok bool) error {
+	title, year := entry.Title, entry.Release_year
+	if ok {
+		title, year = scanned_title_year(entry, version)
+	}
+	if title == "" {
+		title = entry.Title
+	}
+	return m.store.Reset_entry_match(ctx, entry.Id, title, year)
+}
+
+// apply_match persists an accepted match onto the entry and its files, clears
+// any pending shortlist, and enriches series metadata and episode titles. It is
+// shared by the bulk matching passes and the single-entry retry so both paths
+// cannot drift apart.
+func (m *Matching) apply_match(ctx context.Context, entry database.Catalog_entry, match *matcher.Result) error {
 	updated := scan.Catalog_entry_from_match(match)
 	updated.Id = entry.Id
 	if err := m.store.Update_catalog_entry(ctx, entry.Id, updated); err != nil {
-		return false, err
+		return err
 	}
 	// A title is matched exactly when one of its files is, so the accepted match
 	// is written onto the files this entry owns.
 	if err := m.store.Set_entry_files_status(ctx, entry.Id, "matched"); err != nil {
-		return false, err
+		return err
 	}
 	// A decided title no longer offers a picker, so drop any stored shortlist.
 	if err := m.store.Clear_candidates(ctx, entry.Id); err != nil {
-		return false, err
+		return err
 	}
 	if entry.Media_type == "series" {
 		if err := m.enrich_series(ctx, entry.Id, match); err != nil {
 			m.logger.Warn("matching: episode enrichment failed", "title", entry.Title, "error", err)
 		}
 	}
-	return true, nil
+	return nil
+}
+
+// Candidates_to_db maps matcher candidates (which carry no media type) onto
+// persisted candidate rows tagged with the entry's media type.
+func Candidates_to_db(media_type string, candidates []matcher.Candidate) []database.Candidate {
+	rows := make([]database.Candidate, 0, len(candidates))
+	for _, c := range candidates {
+		rows = append(rows, database.Candidate{
+			Tmdb_id: c.Tmdb_id, Imdb_id: c.Imdb_id, Title: c.Title, Year: c.Year,
+			Media_type: media_type, Score: c.Score, Overview: c.Overview, Poster_path: c.Poster_path,
+		})
+	}
+	return rows
 }
 
 // lookup_name returns the string that names an entry for the matcher, and
@@ -557,24 +596,8 @@ func (m *Matching) Rematch_one(ctx context.Context, entry_id int64) (applied boo
 		}
 		return false, result.Candidates, nil
 	}
-	updated := scan.Catalog_entry_from_match(result)
-	updated.Id = entry.Id
-	if err := m.store.Update_catalog_entry(ctx, entry.Id, updated); err != nil {
+	if err := m.apply_match(ctx, *entry, result); err != nil {
 		return false, nil, err
-	}
-	// The accepted match lives on the files: a title is matched when one of its
-	// files is.
-	if err := m.store.Set_entry_files_status(ctx, entry.Id, "matched"); err != nil {
-		return false, nil, err
-	}
-	// The title is decided, so its pending shortlist is cleared.
-	if err := m.store.Clear_candidates(ctx, entry.Id); err != nil {
-		return false, nil, err
-	}
-	if entry.Media_type == "series" {
-		if err := m.enrich_series(ctx, entry.Id, result); err != nil {
-			m.logger.Warn("matching: episode enrichment failed", "title", entry.Title, "error", err)
-		}
 	}
 	return true, nil, nil
 }

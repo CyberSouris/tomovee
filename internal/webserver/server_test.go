@@ -1215,6 +1215,26 @@ func Test_rematch_all_force_drops_unmatchable_match(t *testing.T) {
 	}
 }
 
+// A force rematch clears stored shortlists before re-evaluating, so it must
+// rebuild them for ambiguous entries: otherwise the detail page shows no
+// candidates until the user presses "Retry automatch" on each title.
+func Test_rematch_all_force_exposes_candidates(t *testing.T) {
+	server, store := new_test_server_with_offline(t, fake_offline_low{})
+	id := matched_entry_with_version(t, store)
+
+	start := do_request(t, server, http.MethodPost, "/api/v1/match/rematch", `{"force":true}`)
+	if start.Code != http.StatusAccepted {
+		t.Fatalf("start status = %d: %s", start.Code, start.Body)
+	}
+	wait_for_match_result(t, server, 0)
+
+	detail := do_request(t, server, http.MethodGet, fmt.Sprintf("/api/v1/catalog/%d", id), "")
+	det := decode[detail_response](t, detail)
+	if len(det.Entry.Candidates) != 1 || det.Entry.Candidates[0].Imdb_id != "tt9999999" {
+		t.Fatalf("detail candidates after force rematch = %+v, want one shortlist entry", det.Entry.Candidates)
+	}
+}
+
 // Test_rematch_all_plain_keeps_unmatchable_match is the contrast to the force
 // variant: a plain rematch leaves an entry the matcher cannot match as it was.
 func Test_rematch_all_plain_keeps_unmatchable_match(t *testing.T) {

@@ -198,7 +198,7 @@ func (s *Server) record_match_outcome(ctx context.Context, progress func(matchin
 	} else {
 		result.Unmatched = 1
 		result.Candidates = len(candidates)
-		if err := s.store.Replace_candidates(ctx, entry_id, candidates_to_db(media_type, candidates)); err != nil {
+		if err := s.store.Replace_candidates(ctx, entry_id, matching.Candidates_to_db(media_type, candidates)); err != nil {
 			return nil, err
 		}
 		if len(candidates) > 0 && prev_status != "needs_lookup" {
@@ -284,19 +284,6 @@ func (s *Server) run_rematch_one(id int64, entry *database.Catalog_entry) (bool,
 		return s.record_match_outcome(ctx, progress, id, entry.Media_type, entry_status(*entry), entry.Title, applied, candidates)
 	})
 	return applied, candidates, err
-}
-
-// candidates_to_db maps matcher candidates (which carry no media type) onto
-// persisted candidate rows tagged with the entry's media type.
-func candidates_to_db(media_type string, candidates []matcher.Candidate) []database.Candidate {
-	rows := make([]database.Candidate, 0, len(candidates))
-	for _, c := range candidates {
-		rows = append(rows, database.Candidate{
-			Tmdb_id: c.Tmdb_id, Imdb_id: c.Imdb_id, Title: c.Title, Year: c.Year,
-			Media_type: media_type, Score: c.Score, Overview: c.Overview, Poster_path: c.Poster_path,
-		})
-	}
-	return rows
 }
 
 // handle_version_episode attaches a stored file to the episode a user chose for

@@ -25,6 +25,11 @@ name.basics.tsv.gz
 # Frontend build
 node_modules/
 internal/webui/node_modules/
+*.min.js
+*.min.css
+# Vite emits minified, content-hashed bundles into dist/assets
+internal/webui/dist/assets/index-*.js
+internal/webui/dist/assets/index-*.css
 
 # Local scratch
 tmp/

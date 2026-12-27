@@ -277,8 +277,9 @@ func Open_with_progress_context(ctx context.Context, path string, logs *slog.Log
 
 // ensure_index_db makes sure db_path holds an index for path: an up-to-date
 // one is reused as-is (Build_reuse), a stale one is rebuilt (Build_stale
-// through Build_ready), and when neither can be determined the reusable index
-// is preferred over failing.
+// through Build_ready), and when the exports are unavailable the existing
+// index is either reused or reported as outdated instead of blaming the
+// missing exports.
 func ensure_index_db(path, db_path string, logs *slog.Logger, on_progress func(Build_progress)) error {
 	if index_db_fresh(path, db_path) {
 		report_progress(on_progress, Build_progress{Step: Build_reuse})
@@ -295,11 +296,20 @@ func ensure_index_db(path, db_path string, logs *slog.Logger, on_progress func(B
 		report_progress(on_progress, Build_progress{Step: Build_ready})
 		return nil
 	}
-	if index_reusable(db_path) {
-		report_progress(on_progress, Build_progress{Step: Build_reuse})
-		return nil
+	if info, stat_err := os.Stat(db_path); stat_err == nil && !info.IsDir() {
+		switch version := index_db_version(db_path); {
+		case version == schema_version:
+			report_progress(on_progress, Build_progress{Step: Build_reuse})
+			return nil
+		case version == 0:
+			return fmt.Errorf("imdb_datasets: index %s is unreadable or predates schema versioning; re-import the IMDb datasets from Settings", db_path)
+		case version < schema_version:
+			return fmt.Errorf("imdb_datasets: index %s is outdated (schema version %d, need %d); re-import the IMDb datasets from Settings", db_path, version, schema_version)
+		default:
+			return fmt.Errorf("imdb_datasets: index %s was built by a newer version (schema version %d, expected %d); update Tomovee", db_path, version, schema_version)
+		}
 	}
-	return fmt.Errorf("imdb_datasets: %s: %w", path, err)
+	return err
 }
 
 // dataset_total_bytes sums the source file sizes, so Build_stale can report

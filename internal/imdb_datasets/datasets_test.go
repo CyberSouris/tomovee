@@ -552,6 +552,44 @@ func Test_open_without_datasets_reports_an_error(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "does not look like IMDb export data") {
 		t.Fatalf("err = %v, want the export-data error", err)
 	}
+	if strings.Count(err.Error(), "imdb_datasets:") != 1 {
+		t.Errorf("err = %v, want no duplicated package/context prefix", err)
+	}
+}
+
+// A streamed index directory holds only tomovee_imdb.db, no exports. When that
+// database predates the current schema it cannot be used, and the error must
+// say the index is outdated rather than blaming missing export files.
+func Test_open_outdated_index_without_exports_reports_outdated(t *testing.T) {
+	cases := []struct {
+		version int
+		want    string
+	}{
+		{0, "predates schema versioning"},
+		{schema_version - 1, "outdated"},
+		{schema_version + 1, "newer version"},
+	}
+	for _, c := range cases {
+		dir := t.TempDir()
+		db, err := open_file_db(filepath.Join(dir, Index_db_name))
+		must_no_err(t, err, "open index db")
+		must_no_err(t, create_schema(db), "create schema")
+		_, err = db.Exec(`UPDATE meta SET value = ? WHERE key = 'schema_version'`, c.version)
+		must_no_err(t, err, "set schema version")
+		must_no_err(t, db.Close(), "close index db")
+
+		index, err := Open(dir, nil)
+		if index != nil {
+			_ = index.Close()
+			t.Fatalf("version %d: open returned an index", c.version)
+		}
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("version %d: err = %v, want %q", c.version, err, c.want)
+		}
+		if strings.Contains(err.Error(), "does not look like IMDb export data") {
+			t.Errorf("version %d: err = %v, should not blame missing export data", c.version, err)
+		}
+	}
 }
 
 // An export that resolves but cannot be parsed fails after dataset_files has

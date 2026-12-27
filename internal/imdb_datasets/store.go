@@ -544,6 +544,10 @@ func index_db_fresh(source string, db_path string) bool {
 // or 0 when it cannot be determined (missing or unreadable file, or a file
 // built before versioning was introduced).
 func index_db_version(db_path string) int {
+	info, err := os.Stat(db_path)
+	if err != nil || info.IsDir() {
+		return 0
+	}
 	db, err := open_file_db(db_path)
 	if err != nil {
 		return 0
@@ -555,15 +559,4 @@ func index_db_version(db_path string) int {
 		return 0
 	}
 	return version
-}
-
-// index_reusable reports whether db_path holds a complete, current index even
-// when its source exports are unavailable, as is the case for indexes built by
-// Open_stream: the originals were streamed straight in and never saved.
-func index_reusable(db_path string) bool {
-	info, err := os.Stat(db_path)
-	if err != nil || info.IsDir() {
-		return false
-	}
-	return index_db_version(db_path) == schema_version
 }

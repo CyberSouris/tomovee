@@ -7,6 +7,7 @@ import (
 	"unicode"
 
 	"github.com/cybersouris/tomovee/internal/scanner"
+	"golang.org/x/text/unicode/norm"
 )
 
 // Result is one offline match produced by Index.Search.
@@ -469,10 +470,16 @@ func result_from_title_row(title *title_row, media_type scanner.Media_type) Resu
 
 // Normalize_title lower-cases and reduces a title to space-separated
 // alphanumeric tokens, matching how filenames are normalized during matching.
+// Diacritics are folded to their base letters (NFD decomposition, combining
+// marks dropped) so an accentless query matches an accented title and the other
+// way round.
 func Normalize_title(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	for _, r := range strings.ToLower(s) {
+	for _, r := range norm.NFD.String(strings.ToLower(s)) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 		} else {

@@ -23,7 +23,7 @@ const Index_db_name = "tomovee_imdb.db"
 
 // schema_version is bumped whenever the index schema changes; an existing
 // index file with an older version is rebuilt on the next open.
-const schema_version = 3
+const schema_version = 4
 
 // Build_step names the stages of building the datasets index database.
 type Build_step string

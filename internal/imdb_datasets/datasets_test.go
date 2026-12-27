@@ -181,6 +181,29 @@ func Test_search_by_akas(t *testing.T) {
 	}
 }
 
+func Test_search_akas_matches_accentless_query(t *testing.T) {
+	index := New_index([]Title{{
+		Id: "tt9165438", Title_type: "tvSeries",
+		Primary_title: "Gabby's Dollhouse", Original_title: "Gabby's Dollhouse",
+		Start_year: 2021,
+	}})
+	akas, err := Parse_akas(strings.NewReader(
+		"titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle\n" +
+			"tt9165438\t1\tGabinin kouzelný domek\tCZ\tcs\timdbDisplay\t\t0\n"))
+	if err != nil {
+		t.Fatalf("parse akas: %v", err)
+	}
+	index.Index_akas(akas)
+
+	got := index.Search("Gabinin kouzelny domek", 0, scanner.Series)
+	if len(got) != 1 || got[0].Id != "tt9165438" {
+		t.Fatalf("accentless aka search = %+v, want Gabby's Dollhouse", got)
+	}
+	if got[0].Matched_title != "gabinin kouzelny domek" {
+		t.Errorf("matched_title = %q, want folded aka key", got[0].Matched_title)
+	}
+}
+
 func Test_open_directory_loads_optional_datasets(t *testing.T) {
 	dir := t.TempDir()
 	write_gz := func(name string, data string) {
@@ -570,7 +593,8 @@ func Test_normalize_title(t *testing.T) {
 	cases := map[string]string{
 		"The Matrix":               "the matrix",
 		"The.Matrix":               "the matrix",
-		"À Bientôt":                "à bientôt",
+		"À Bientôt":                "a bientot",
+		"Gabinin kouzelný domek":   "gabinin kouzelny domek",
 		"Blade Runner 2049 (2017)": "blade runner 2049 2017",
 	}
 	for in, want := range cases {

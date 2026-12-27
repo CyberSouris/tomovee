@@ -4,15 +4,16 @@ import "testing"
 
 func Test_normalize_title(t *testing.T) {
 	cases := map[string]string{
-		"The Matrix":            "the matrix",
-		"The.Matrix":            "the matrix",
-		"The  Matrix (1999)":    "the matrix 1999",
-		"Blade_Runner-2049":     "blade runner 2049",
-		"  Trim  Spaces  ":      "trim spaces",
-		"À Bientôt":             "à bientôt",
-		"PI 3.14":               "pi 3 14",
-		"Star Wars: A New Hope": "star wars a new hope",
-		"Don't Breathe":         "dont breathe",
+		"The Matrix":             "the matrix",
+		"The.Matrix":             "the matrix",
+		"The  Matrix (1999)":     "the matrix 1999",
+		"Blade_Runner-2049":      "blade runner 2049",
+		"  Trim  Spaces  ":       "trim spaces",
+		"À Bientôt":              "a bientot",
+		"Gabinin kouzelný domek": "gabinin kouzelny domek",
+		"PI 3.14":                "pi 3 14",
+		"Star Wars: A New Hope":  "star wars a new hope",
+		"Don't Breathe":          "dont breathe",
 	}
 	for in, want := range cases {
 		if got := normalize_title(in); got != want {
@@ -34,6 +35,9 @@ func Test_similarity(t *testing.T) {
 		{"The Matrix", "The Matrix Reloaded", 0},
 		{"Breaking Bad", "Breaking Bad", 1},
 		{"Dont Breathe", "Don't Breathe", 1},
+		{"Gabinin kouzelny domek", "Gabinin kouzelný domek", 1},
+		{"Gabinin kouzelný domek", "Gabinin kouzelny domek", 1},
+		{"À Bientôt", "A Bientot", 1},
 	}
 	for _, c := range cases {
 		got := similarity(c.a, c.b)
@@ -127,12 +131,13 @@ func Test_score_match(t *testing.T) {
 		min            float64
 		max            float64
 	}{
-		{"The Matrix", 1999, "The Matrix", 1999, 1, 1},              // identical + year bonus, clamped
-		{"The Matrix", 0, "The Matrix", 1999, 0.85, 1},              // no year known, no bonus
-		{"The Matrix", 1998, "The Matrix", 1999, 0.9, 1},            // one year off → +0.05
-		{"The Matrix", 1990, "The Matrix", 1999, 0.7, 1},            // year mismatch → -0.25
-		{"Interstellar", 2014, "Interstellar", 2014, 1, 1},          // match
-		{"A Totally Different Film", 0, "The Matrix", 1999, 0, 0.5}, // weak title
+		{"The Matrix", 1999, "The Matrix", 1999, 1, 1},                         // identical + year bonus, clamped
+		{"The Matrix", 0, "The Matrix", 1999, 0.85, 1},                         // no year known, no bonus
+		{"The Matrix", 1998, "The Matrix", 1999, 0.9, 1},                       // one year off → +0.05
+		{"The Matrix", 1990, "The Matrix", 1999, 0.7, 1},                       // year mismatch → -0.25
+		{"Interstellar", 2014, "Interstellar", 2014, 1, 1},                     // match
+		{"Gabinin kouzelny domek", 2021, "Gabinin kouzelný domek", 2021, 1, 1}, // folded diacritics
+		{"A Totally Different Film", 0, "The Matrix", 1999, 0, 0.5},            // weak title
 	}
 	for _, c := range cases {
 		got := score_match(c.query, c.query_year, c.candidate, c.candidate_year)

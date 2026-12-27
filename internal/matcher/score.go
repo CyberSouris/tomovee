@@ -3,16 +3,23 @@ package matcher
 import (
 	"strings"
 	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 // normalize_title lower-cases and reduces a title to space-separated
 // alphanumeric tokens, so punctuation, case, and apostrophes do not affect
 // comparison. Apostrophes are dropped rather than spaced so a file name that
 // omits them ("Dont Breathe") aligns with the official title ("Don't Breathe").
+// Diacritics are folded (NFD decomposition, combining marks dropped) so an
+// accentless query matches an accented TMDB title and the other way round.
 func normalize_title(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))
-	for _, r := range strings.ToLower(s) {
+	for _, r := range norm.NFD.String(strings.ToLower(s)) {
+		if unicode.Is(unicode.Mn, r) {
+			continue
+		}
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
 		} else if r != '\'' {

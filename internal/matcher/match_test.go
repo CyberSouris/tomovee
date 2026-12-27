@@ -208,6 +208,25 @@ func Test_match_by_search_movie_high_confidence(t *testing.T) {
 	}
 }
 
+func Test_match_by_search_tmdb_folds_diacritics(t *testing.T) {
+	meta := &fake_metadata{
+		tv: []tmdb.Tv_search_result{{Id: 110514, Name: "Gabinin kouzelný domek", First_air_date: "2021-09-06"}},
+		details: map[int]any{110514: &tmdb.Tv_details{
+			Id: 110514, Name: "Gabinin kouzelný domek", First_air_date: "2021-09-06",
+		}},
+	}
+	m := New(Options{Metadata: meta})
+
+	result := m.Match(context.Background(), Input{
+		Path:      "/tv/Gabinin kouzelny domek/Season 1/Episode 1.mkv",
+		File_name: "Gabinin kouzelny domek", Folder_name: true,
+		Kind: scanner.Series,
+	})
+	if !result.Matched || result.Source != "tmdb" || result.Tmdb_id != 110514 {
+		t.Fatalf("expected accentless hint to match accented tmdb title, got %+v", result)
+	}
+}
+
 func Test_match_by_search_low_confidence(t *testing.T) {
 	meta := &fake_metadata{
 		movies: []tmdb.Movie_search_result{{Id: 603, Title: "The Matrix", Release_date: "1999-03-31"}},

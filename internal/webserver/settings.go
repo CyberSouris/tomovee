@@ -20,6 +20,10 @@ type library_item struct {
 	Path      string `json:"path"`
 	Enabled   bool   `json:"enabled"`
 	Last_scan string `json:"last_scan,omitempty"`
+	// Source reports where the library is defined: "config" for libraries
+	// declared in the YAML config file (re-applied on startup) or "ui" for
+	// libraries added through the web UI.
+	Source string `json:"source"`
 }
 
 type settings_response struct {
@@ -66,15 +70,33 @@ type settings_update struct {
 	} `json:"libraries"`
 }
 
-// handle_library_delete removes the named library from the settings list
-// along with the version rows that lived under its root. Catalog entries are
-// global, so an entry is dropped only when the removed library was its last
-// holder. It returns the refreshed settings so the Settings page re-renders
-// the shortened library list immediately.
+// library_source reports where a library is defined. Libraries declared in the
+// YAML config are re-registered on startup, so the UI must not offer to delete
+// them from the database alone.
+func (s *Server) library_source(name string) string {
+	if s.cfg != nil {
+		if _, ok := s.cfg.Libraries[name]; ok {
+			return "config"
+		}
+	}
+	return "ui"
+}
+
+// handle_library_delete removes a UI-added library from the settings list along
+// with the version rows that lived under its root. Catalog entries are global,
+// so an entry is dropped only when the removed library was its last holder.
+// Libraries defined in the YAML config are re-applied on startup, so removing
+// them here would be misleading; those are rejected with a clear message. It
+// returns the refreshed settings so the Settings page re-renders the shortened
+// library list immediately.
 func (s *Server) handle_library_delete(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
 	if name == "" {
 		write_error(w, http.StatusBadRequest, "invalid library name")
+		return
+	}
+	if s.library_source(name) == "config" {
+		write_error(w, http.StatusConflict, "library is defined in the config file; remove it from the config file to delete it")
 		return
 	}
 	if err := s.store.Delete_library(r.Context(), name); err != nil {
@@ -103,6 +125,7 @@ func (s *Server) handle_libraries_list(w http.ResponseWriter, r *http.Request) {
 			Path:      library.Path,
 			Enabled:   library.Enabled,
 			Last_scan: library.Last_scan,
+			Source:    s.library_source(library.Name),
 		})
 	}
 	write_json(w, http.StatusOK, items)
@@ -329,6 +352,7 @@ func (s *Server) settings(r *http.Request) (settings_response, error) {
 		response.Libraries = append(response.Libraries, library_item{
 			Id: library.Id, Name: library.Name, Path: library.Path,
 			Enabled: library.Enabled, Last_scan: library.Last_scan,
+			Source: s.library_source(library.Name),
 		})
 	}
 	return response, nil

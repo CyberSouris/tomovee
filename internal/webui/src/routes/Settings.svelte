@@ -311,17 +311,22 @@
     {#if settings.libraries.length}
       <table>
         <thead>
-          <tr><th class="col-name">Name</th><th class="col-path">Path</th><th>Enabled</th><th>Last scan</th><th>Actions</th></tr>
+          <tr><th class="col-name">Name</th><th class="col-path">Path</th><th>Source</th><th>Enabled</th><th>Last scan</th><th>Actions</th></tr>
         </thead>
         <tbody>
           {#each settings.libraries as library}
             <tr>
               <td>{library.name}</td>
               <td>{library.path}</td>
+              <td class="muted">{library.source === 'config' ? 'config file' : 'web UI'}</td>
               <td><input type="checkbox" bind:checked={library.enabled} onchange={() => maybe_scan(library)} /></td>
               <td class="muted">{library.last_scan || '—'}</td>
               <td class="actions">
-                <button class="remove" onclick={() => remove_library(library.name)} aria-label={`Remove ${library.name}`}>Remove</button>
+                {#if library.source === 'config'}
+                  <span class="muted" title="Defined in the config file; edit the config file to remove it.">config</span>
+                {:else}
+                  <button class="remove" onclick={() => remove_library(library.name)} aria-label={`Remove ${library.name}`}>Remove</button>
+                {/if}
               </td>
             </tr>
           {/each}
@@ -346,7 +351,9 @@
     <p class="muted help">
       New libraries are added unwatched. Checking a library box enables
       watching and starts a background scan of that library. Click Save to
-      persist; libraries from the config file stay listed here.
+      persist. Libraries defined in the config file are managed there and
+      cannot be removed from this page; libraries added here are stored in the
+      database.
     </p>
 
     <p>

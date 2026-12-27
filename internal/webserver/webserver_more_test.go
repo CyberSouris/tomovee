@@ -186,15 +186,21 @@ func Test_handle_libraries_list_and_delete(t *testing.T) {
 	if list.Code != 200 {
 		t.Fatalf("list = %d", list.Code)
 	}
-	if items := decode[[]library_item](t, list); len(items) != 2 {
+	items := decode[[]library_item](t, list)
+	if len(items) != 2 {
 		t.Fatalf("libraries = %d, want 2", len(items))
+	}
+	for _, item := range items {
+		if item.Source != "ui" {
+			t.Errorf("library %s source = %q, want ui", item.Name, item.Source)
+		}
 	}
 
 	del := do_request(t, server, http.MethodDelete, "/api/v1/libraries/Movies", "")
 	if del.Code != 200 {
 		t.Fatalf("delete = %d %s", del.Code, del.Body.String())
 	}
-	items := decode[[]library_item](t, do_request(t, server, http.MethodGet, "/api/v1/libraries", ""))
+	items = decode[[]library_item](t, do_request(t, server, http.MethodGet, "/api/v1/libraries", ""))
 	if len(items) != 1 || items[0].Name != "Series" {
 		t.Errorf("after delete = %+v, want only Series", items)
 	}
@@ -202,6 +208,28 @@ func Test_handle_libraries_list_and_delete(t *testing.T) {
 	// Deleting an unknown library is not an error: it just refreshes settings.
 	if del := do_request(t, server, http.MethodDelete, "/api/v1/libraries/Nope", ""); del.Code != 200 {
 		t.Errorf("delete unknown = %d", del.Code)
+	}
+}
+
+func Test_handle_library_delete_config_defined_rejected(t *testing.T) {
+	server, store := new_test_server(t)
+	ctx := context.Background()
+	server.cfg.Libraries = map[string]string{"Movies": "/media/movies"}
+	if err := store.Upsert_library(ctx, "Movies", "/media/movies", true); err != nil {
+		t.Fatalf("upsert library: %v", err)
+	}
+
+	del := do_request(t, server, http.MethodDelete, "/api/v1/libraries/Movies", "")
+	if del.Code != http.StatusConflict {
+		t.Fatalf("delete config library = %d %s, want 409", del.Code, del.Body.String())
+	}
+	if !strings.Contains(del.Body.String(), "config file") {
+		t.Errorf("error body = %s, want config-file hint", del.Body.String())
+	}
+
+	items := decode[[]library_item](t, do_request(t, server, http.MethodGet, "/api/v1/libraries", ""))
+	if len(items) != 1 || items[0].Name != "Movies" || items[0].Source != "config" {
+		t.Fatalf("libraries after rejected delete = %+v", items)
 	}
 }
 

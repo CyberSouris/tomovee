@@ -78,9 +78,11 @@ func open_memory_db() (*sql.DB, error) {
 	return sql.Open("sqlite", dsn)
 }
 
-// create_schema creates the tables and indexes the index queries rely on. The
-// normalized title keys mirror Normalize_title so exact-match lookups need no
-// further processing at query time.
+// create_schema creates the tables the index queries rely on. The normalized
+// title keys mirror Normalize_title so exact-match lookups need no further
+// processing at query time. Secondary indexes are created by create_indexes
+// after a bulk import, so inserting millions of rows does not maintain them
+// one row at a time.
 func create_schema(db *sql.DB) error {
 	stmts := []string{
 		`CREATE TABLE IF NOT EXISTS title (
@@ -95,22 +97,17 @@ func create_schema(db *sql.DB) error {
 			runtime_minutes INTEGER NOT NULL DEFAULT 0,
 			genres TEXT NOT NULL DEFAULT ''
 		)`,
-		`CREATE INDEX IF NOT EXISTS title_pri_key ON title(pri_key)`,
-		`CREATE INDEX IF NOT EXISTS title_orig_key ON title(orig_key) WHERE orig_key IS NOT NULL`,
 		`CREATE TABLE IF NOT EXISTS title_aka (
 			key TEXT NOT NULL,
 			title_id TEXT NOT NULL REFERENCES title(id),
 			title TEXT NOT NULL DEFAULT ''
 		)`,
-		`CREATE INDEX IF NOT EXISTS title_aka_key ON title_aka(key)`,
-		`CREATE INDEX IF NOT EXISTS title_aka_title_id ON title_aka(title_id)`,
 		`CREATE TABLE IF NOT EXISTS title_episode (
 			id TEXT PRIMARY KEY,
 			parent_id TEXT NOT NULL,
 			season INTEGER NOT NULL DEFAULT 0,
 			episode INTEGER NOT NULL DEFAULT 0
 		)`,
-		`CREATE INDEX IF NOT EXISTS title_episode_parent ON title_episode(parent_id)`,
 		`CREATE TABLE IF NOT EXISTS title_rating (
 			id TEXT PRIMARY KEY,
 			average_rating REAL NOT NULL DEFAULT 0,
@@ -130,6 +127,25 @@ func create_schema(db *sql.DB) error {
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, schema_version)
 	if err != nil {
 		return fmt.Errorf("imdb_datasets: record schema version: %w", err)
+	}
+	return nil
+}
+
+// create_indexes creates the secondary indexes the exact-match queries rely on.
+// Running it once after all exports are imported lets SQLite bulk-build the
+// indexes from populated tables instead of updating them on every insert.
+func create_indexes(db *sql.DB) error {
+	stmts := []string{
+		`CREATE INDEX IF NOT EXISTS title_pri_key ON title(pri_key)`,
+		`CREATE INDEX IF NOT EXISTS title_orig_key ON title(orig_key) WHERE orig_key IS NOT NULL`,
+		`CREATE INDEX IF NOT EXISTS title_aka_key ON title_aka(key)`,
+		`CREATE INDEX IF NOT EXISTS title_aka_title_id ON title_aka(title_id)`,
+		`CREATE INDEX IF NOT EXISTS title_episode_parent ON title_episode(parent_id)`,
+	}
+	for _, stmt := range stmts {
+		if _, err := db.Exec(stmt); err != nil {
+			return fmt.Errorf("imdb_datasets: create indexes: %w", err)
+		}
 	}
 	return nil
 }
@@ -274,7 +290,7 @@ func build_index_db_exports(db_path string, logs *slog.Logger, on_progress func(
 		if on_progress != nil {
 			on_progress(Build_progress{Step: Build_fts})
 		}
-		return nil
+		return create_indexes(db)
 	}()
 	if err := db.Close(); err != nil && build_err == nil {
 		build_err = err

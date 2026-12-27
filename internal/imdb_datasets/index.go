@@ -55,7 +55,7 @@ type Index struct {
 // returned index is otherwise identical to one built by Open.
 func New_index(titles []Title) *Index {
 	db, err := open_memory_db()
-	if err != nil || create_schema(db) != nil {
+	if err != nil || create_schema(db) != nil || create_indexes(db) != nil {
 		return &Index{}
 	}
 	idx := &Index{db: db}

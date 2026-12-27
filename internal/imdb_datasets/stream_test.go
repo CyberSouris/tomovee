@@ -143,3 +143,74 @@ func Test_open_path_reuses_streamed_index(t *testing.T) {
 		t.Errorf("aka search after reuse = %+v", got)
 	}
 }
+
+func built_index_names(t *testing.T, db_path string) map[string]bool {
+	t.Helper()
+	db, err := open_file_db(db_path)
+	if err != nil {
+		t.Fatalf("open index db: %v", err)
+	}
+	defer db.Close()
+	rows, err := db.Query(`SELECT name FROM sqlite_master WHERE type = 'index' AND name NOT LIKE 'sqlite_%'`)
+	if err != nil {
+		t.Fatalf("query indexes: %v", err)
+	}
+	defer rows.Close()
+	got := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			t.Fatalf("scan index name: %v", err)
+		}
+		got[name] = true
+	}
+	return got
+}
+
+func Test_open_stream_creates_secondary_indexes(t *testing.T) {
+	dir := t.TempDir()
+	db_path := Index_db_path(dir)
+	server := stream_test_server(t)
+
+	index, err := Open_stream(context.Background(), db_path, server.URL, nil, nil)
+	if err != nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	defer index.Close()
+
+	got := built_index_names(t, db_path)
+	for _, name := range []string{
+		"title_pri_key", "title_orig_key", "title_aka_key",
+		"title_aka_title_id", "title_episode_parent",
+	} {
+		if !got[name] {
+			t.Errorf("missing index %s in %v", name, got)
+		}
+	}
+}
+
+func Test_open_stream_finalizes_after_imports(t *testing.T) {
+	dir := t.TempDir()
+	server := stream_test_server(t)
+	var events []Build_progress
+
+	index, err := Open_stream(context.Background(), Index_db_path(dir), server.URL,
+		nil, func(p Build_progress) { events = append(events, p) })
+	if err != nil {
+		t.Fatalf("open stream: %v", err)
+	}
+	defer index.Close()
+
+	last_import, fts := -1, -1
+	for i, p := range events {
+		switch p.Step {
+		case Build_import:
+			last_import = i
+		case Build_fts:
+			fts = i
+		}
+	}
+	if fts < 0 || fts <= last_import {
+		t.Errorf("fts event at %d, last import at %d; want finalization after imports", fts, last_import)
+	}
+}

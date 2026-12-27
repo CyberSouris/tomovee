@@ -84,7 +84,7 @@ func (t *Tracker) Observe(p Build_progress) {
 		t.step = Build_fts
 		t.dataset = ""
 		t.bytes = 0
-		t.message = "building full-text search index"
+		t.message = "building dataset indexes"
 	case Build_ready:
 		t.state = State_ready
 		t.step = Build_ready

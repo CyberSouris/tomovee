@@ -318,3 +318,67 @@ func Test_discover_empty_root_is_error(t *testing.T) {
 		t.Fatal("expected error for empty root")
 	}
 }
+
+func Test_discover_duplicate_numbered_episodes_with_season_folder(t *testing.T) {
+	root := t.TempDir()
+	season := filepath.Join(root, "Example Show", "S02")
+	// Two language releases of the same episodes, plus a gap (no 4).
+	for num := 1; num <= 5; num++ {
+		if num == 4 {
+			continue
+		}
+		for _, lang := range []string{"SK dabing", "CZ titulky"} {
+			name := fmt.Sprintf("Example Show (%02d) Story %d (%s).mp4", num, num, lang)
+			write_file(t, filepath.Join(season, name), 2048)
+		}
+	}
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for num := 1; num <= 5; num++ {
+		if num == 4 {
+			continue
+		}
+		for _, lang := range []string{"SK dabing", "CZ titulky"} {
+			name := fmt.Sprintf("Example Show (%02d) Story %d (%s).mp4", num, num, lang)
+			assert_series_episode(t, files, name, 2, num)
+			if got := find_file_by_name(files, name).Series_root; got != filepath.Join(root, "Example Show") {
+				t.Errorf("Series_root = %q, want the show folder", got)
+			}
+		}
+	}
+}
+
+func Test_discover_bare_numbered_episodes_in_show_folder(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Bare Number Show")
+	for _, num := range []int{1, 2, 3, 4, 7, 10, 13} {
+		write_file(t, filepath.Join(show, fmt.Sprintf("%02d.avi", num)), 2048)
+	}
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for _, num := range []int{1, 2, 3, 4, 7, 10, 13} {
+		name := fmt.Sprintf("%02d.avi", num)
+		assert_series_episode(t, files, name, 1, num)
+		if got := find_file_by_name(files, name).Series_root; got != show {
+			t.Errorf("Series_root = %q, want %q", got, show)
+		}
+	}
+}
+
+func Test_discover_bare_numbers_at_root_and_year_names_stay_movies(t *testing.T) {
+	root := t.TempDir()
+	for _, name := range []string{"01.avi", "02.avi", "1917.mkv", "1918.mkv"} {
+		write_file(t, filepath.Join(root, name), 2048)
+	}
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for _, name := range []string{"01.avi", "02.avi", "1917.mkv", "1918.mkv"} {
+		assert_movie_file(t, files, name)
+	}
+}

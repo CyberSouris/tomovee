@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -148,24 +149,39 @@ func (w *discovery_walk) add_file(path, name string, d fs.DirEntry) error {
 // expand_absolute_numbered_episodes promotes files whose names carry a
 // standalone episode number after a show name (as in "Show 01 [1080p x265]",
 // "Show (48) Episode Title", or "Show-05_Episode") to episodes when the files
-// in the same directory with the same pattern number consecutive episodes.
-// A lone "James Bond 007.mkv", or one among files numbered 1, 2, 8 and 10,
-// does not form such a run, so those files stay movies. When the files sit in
-// a season folder ("S02"), that folder supplies the season number.
+// in the same directory with the same pattern number form a run of consecutive
+// episodes. Duplicate releases of one episode, and occasional missing
+// episodes, are tolerated; a lone "James Bond 007.mkv", or one among files
+// numbered 1, 2 and 8, does not form such a run, so those files stay movies.
+// When the files sit in a season folder ("S02"), that folder supplies the
+// season number. Bare-number file names ("01.avi") carry no show name of
+// their own, so they are only promoted inside a named folder, where the
+// folder provides the series context.
 func (w *discovery_walk) expand_absolute_numbered_episodes() {
 	by_dir := make(map[string][]int)
 	for i := range w.files {
 		dir := filepath.Dir(w.files[i].Path)
 		by_dir[dir] = append(by_dir[dir], i)
 	}
-	for _, idxs := range by_dir {
+	for dir, idxs := range by_dir {
 		groups := make(map[string][]absolute_candidate)
 		var prefixes []string
 		for _, idx := range idxs {
 			base := strings.TrimSuffix(w.files[idx].Name, filepath.Ext(w.files[idx].Name))
 			start, num, ok := standalone_episode_number(base)
 			if !ok || w.files[idx].Episode != nil {
-				continue
+				if w.files[idx].Episode != nil {
+					continue
+				}
+				// Bare numeric names like "01.avi" carry no show-name prefix, so
+				// the normal standalone-number rule skips them. Keep them as
+				// candidates; promotion below only accepts them inside a named
+				// folder when they form a numbered sequence.
+				n, bare := bare_episode_number(base)
+				if !bare {
+					continue
+				}
+				start, num, ok = 0, n, true
 			}
 			prefix := base[:start]
 			if _, seen := groups[prefix]; !seen {
@@ -182,7 +198,15 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 				nums[i] = c.num
 			}
 			sort.Ints(nums)
-			if !consecutive_numbers(nums) {
+			bare := is_bare_number_prefix(prefix)
+			// A bare-number file ("01.avi") carries no show name of its own, so
+			// it is only an episode when a named show folder provides context.
+			if bare && dir == w.root {
+				continue
+			}
+			// A collection can legitimately have gaps (missing episodes), so
+			// a mostly-consecutive run is accepted too.
+			if !consecutive_numbers(nums) && !numbered_sequence(nums, bare) {
 				continue
 			}
 			for _, c := range cs {
@@ -205,23 +229,89 @@ func (w *discovery_walk) promote_absolute_episode(c absolute_candidate) {
 	w.files[c.idx].Episode = hint
 	w.files[c.idx].Is_special = hint.Is_special
 	w.files[c.idx].Media_type = Series
-	if root := Series_root_of(w.files[c.idx].Path); root != w.opts.Root {
+	if root := Series_root_of(w.files[c.idx].Path); root != w.root {
 		w.files[c.idx].Series_root = root
 	}
 }
 
-// consecutive_numbers reports whether the sorted numbers run
-// consecutively, which needs at least two of them.
+// consecutive_numbers reports whether the sorted numbers form a run of at
+// least two distinct values with no gaps. Duplicates are allowed so that the
+// same episode released as multiple files is still recognized.
 func consecutive_numbers(nums []int) bool {
 	if len(nums) < 2 {
 		return false
 	}
-	for i := 1; i < len(nums); i++ {
-		if nums[i] != nums[i-1]+1 {
+	distinct := distinct_sorted(nums)
+	if len(distinct) < 2 {
+		return false
+	}
+	for i := 1; i < len(distinct); i++ {
+		if distinct[i] != distinct[i-1]+1 {
 			return false
 		}
 	}
 	return true
+}
+
+// numbered_sequence reports whether the sorted nums form a mostly-consecutive
+// numbered run: a clear stretch of adjacent numbers, with missing episodes
+// allowed. Bare-number filenames ("01.avi") need a longer adjacent stretch
+// because the show name comes from the containing folder rather than the file;
+// a named prefix ("Dynotrax 01 - Ty a Revvit") already proves the files
+// belong together, so its gap allowance is looser.
+func numbered_sequence(nums []int, bare bool) bool {
+	distinct := distinct_sorted(nums)
+	if len(distinct) < 2 {
+		return false
+	}
+	adjacent, gaps := 0, 0
+	for i := 1; i < len(distinct); i++ {
+		switch distinct[i] - distinct[i-1] {
+		case 1:
+			adjacent++
+		default:
+			gaps++
+		}
+	}
+	if bare {
+		return adjacent >= 3 && gaps <= (len(distinct)-1)/2
+	}
+	return adjacent >= 2 && gaps*4 <= len(distinct)
+}
+
+func distinct_sorted(nums []int) []int {
+	if len(nums) == 0 {
+		return nil
+	}
+	out := make([]int, 0, len(nums))
+	for _, n := range nums {
+		if len(out) == 0 || out[len(out)-1] != n {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// is_bare_number_prefix reports whether the text before a detected episode
+// number carries no real show-name content (e.g. "01.avi" -> "", " 01.avi" -> " ").
+func is_bare_number_prefix(prefix string) bool {
+	return strings.Trim(prefix, " \t\n\r-_.[](){}") == ""
+}
+
+// bare_episode_number parses a file name that consists solely of a 1-3 digit
+// episode number (with optional surrounding separators), such as "01.avi".
+// Numbers of four or more digits are left alone so a film like "1917.mkv" is
+// never mistaken for an episode.
+func bare_episode_number(base string) (int, bool) {
+	s := strings.Trim(base, " \t\n\r-_.[](){}")
+	if len(s) == 0 || len(s) > 3 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // absolute_candidate is one file of a directory whose name carries a

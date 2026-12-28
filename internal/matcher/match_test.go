@@ -533,6 +533,33 @@ func Test_match_offline_ambiguous_leaves_for_review(t *testing.T) {
 	}
 }
 
+func Test_match_offline_same_id_different_matched_titles_is_not_ambiguous(t *testing.T) {
+	offline := &fake_offline{candidates: []Offline_candidate{
+		{
+			Imdb_id: "tt0000099", Title: "Tajemny Vrch", Year: 2001,
+			Media_type: scanner.Movie, Matched_title: "Tajemny Vrch",
+		},
+		{
+			Imdb_id: "tt0000099", Title: "Tajemny Vrch", Year: 2001,
+			Media_type: scanner.Movie, Matched_title: "tajemny vrch",
+		},
+	}}
+	m := New(Options{Offline: offline})
+
+	result := m.Match(context.Background(), Input{
+		Path: "/m/Tajemny.Vrch.2001.mkv", File_name: "Tajemny.Vrch.2001.mkv", Kind: scanner.Movie,
+	})
+	if !result.Matched {
+		t.Fatalf("same-id candidates should not be treated as ambiguous: %+v", result)
+	}
+	if result.Imdb_id != "tt0000099" {
+		t.Fatalf("imdb_id = %q, want tt0000099", result.Imdb_id)
+	}
+	if len(result.Candidates) != 1 {
+		t.Fatalf("candidates = %+v, want 1 deduped candidate", result.Candidates)
+	}
+}
+
 func Test_match_offline_low_confidence_leaves_for_review(t *testing.T) {
 	offline := &fake_offline{candidates: []Offline_candidate{{
 		Imdb_id: "tt0133093", Title: "Completely Different", Year: 1999, Media_type: scanner.Movie,

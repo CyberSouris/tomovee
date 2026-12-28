@@ -614,6 +614,7 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 		})
 	}
 	sort.SliceStable(scored, func(i, j int) bool { return scored[i].Score > scored[j].Score })
+	scored = dedupe_candidates(scored)
 	result.Candidates = top_candidates(merge_candidates(result.Candidates, scored), max_candidates)
 	if result.Matched || len(scored) == 0 {
 		return
@@ -657,6 +658,33 @@ func merge_candidates(existing, extra []Candidate) []Candidate {
 		existing = append(existing, c)
 	}
 	return existing
+}
+
+func dedupe_candidates(candidates []Candidate) []Candidate {
+	if len(candidates) < 2 {
+		return candidates
+	}
+	seen := make(map[string]bool, len(candidates))
+	out := make([]Candidate, 0, len(candidates))
+	for _, c := range candidates {
+		key := candidate_identity(c)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, c)
+	}
+	return out
+}
+
+func candidate_identity(c Candidate) string {
+	if c.Imdb_id != "" {
+		return c.Source + "|imdb|" + c.Imdb_id
+	}
+	if c.Tmdb_id != 0 {
+		return c.Source + "|tmdb|" + strconv.Itoa(c.Tmdb_id)
+	}
+	return candidate_key(c)
 }
 
 func candidate_key(c Candidate) string {

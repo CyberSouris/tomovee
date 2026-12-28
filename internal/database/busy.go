@@ -21,7 +21,7 @@ const (
 var (
 	busy_retry_base_delay  = 100 * time.Millisecond
 	busy_retry_max_delay   = 800 * time.Millisecond
-	busy_retry_max_retries = 8
+	busy_retry_max_retries = 12
 )
 
 // Is_busy reports whether err is a SQLite lock-contention error that another

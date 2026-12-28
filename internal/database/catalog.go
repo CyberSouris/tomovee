@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/cybersouris/tomovee/internal/thumbnail"
 )
 
 // Upsert_catalog_entry inserts a catalog entry or updates the existing one
@@ -186,20 +188,32 @@ func (s *Store) Update_catalog_entry(ctx context.Context, id int64, entry Catalo
 }
 
 // Reset_entry_match drops one entry's match-derived state so a force rematch
-// re-evaluates it from scratch. Identifiers, poster, genres, the show record,
-// episode titles and pending candidates are cleared, and every file it owns is
-// put back to "needs_lookup". Files, episode numbering and media type survive,
-// so the media stays catalogued; only what matching added is thrown away. The
-// force rematch derives title/year from the files the way a scan would, so an
-// entry that no longer matches falls back to its raw name instead of the title
-// of the match it just dropped.
+// re-evaluates it from scratch. Identifiers, online poster, genres, the show
+// record, episode titles and pending candidates are cleared, and every file
+// it owns is put back to "needs_lookup". Files, episode numbering and media
+// type survive, so the media stays catalogued; only what matching added is
+// thrown away.
+//
+// Frame posters generated from the media files survive because they are not
+// match-derived.
+//
+// The force rematch derives title/year from the files the way a scan would,
+// so an entry that no longer matches confidently is not left as it was:
+// its stale match is dropped (status back to needs_lookup, matched metadata
+// cleared) and its title falls back to the name a scan would have derived
+// from the files.
 func (s *Store) Reset_entry_match(ctx context.Context, id int64, title string, year int) error {
 	return s.with_tx(ctx, func(tx *sql.Tx) error {
+		// Frame posters come from the media files, not from a match, so
+		// they survive the reset.
 		if _, err := tx.ExecContext(ctx, `
 			UPDATE catalog_entry SET
 				title = ?, release_year = ?, imdb_id = NULL, tmdb_id = NULL,
-				poster_path = NULL, updated_at = datetime('now')
-			WHERE id = ?`, title, nullable_int(year), id); err != nil {
+				poster_path = CASE
+					WHEN poster_path = ? THEN poster_path
+					ELSE NULL
+				END, updated_at = datetime('now')
+			WHERE id = ?`, title, nullable_int(year), thumbnail.Local_marker, id); err != nil {
 			return fmt.Errorf("reset catalog entry %d: %w", id, err)
 		}
 		if _, err := tx.ExecContext(ctx, "DELETE FROM candidate WHERE catalog_entry_id = ?", id); err != nil {

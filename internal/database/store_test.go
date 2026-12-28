@@ -5,6 +5,8 @@ import (
 	"reflect"
 	"sort"
 	"testing"
+
+	"github.com/cybersouris/tomovee/internal/thumbnail"
 )
 
 func new_test_store(t *testing.T) *Store {
@@ -1054,6 +1056,27 @@ func Test_reset_entry_match_clears_matched_metadata(t *testing.T) {
 // Deleting an entry no longer destroys its files: they are detached and reset,
 // because the file row is the primary record and the catalog entry only points
 // at it.
+// Frame posters come from the media files, not from a match, so a force
+// rematch must not lose them; online posters are still cleared.
+func Test_reset_entry_match_keeps_frame_poster(t *testing.T) {
+	ctx := context.Background()
+	store := new_test_store(t)
+	id, err := store.Upsert_catalog_entry(ctx, Catalog_entry{
+		Media_type: "movie", Title: "Gone", Poster_path: thumbnail.Local_marker,
+	})
+	must_no_err(t, err, "upsert entry")
+	if err := store.Reset_entry_match(ctx, id, "Gone", 0); err != nil {
+		t.Fatalf("reset: %v", err)
+	}
+	entry, err := store.Get_catalog_entry(ctx, id)
+	if err != nil || entry == nil {
+		t.Fatalf("get entry: %v %v", entry, err)
+	}
+	if entry.Poster_path != "local://frame.jpg" {
+		t.Errorf("poster_path = %q, want the frame marker kept", entry.Poster_path)
+	}
+}
+
 func Test_delete_catalog_entry_detaches_files(t *testing.T) {
 	ctx := context.Background()
 	store := new_test_store(t)

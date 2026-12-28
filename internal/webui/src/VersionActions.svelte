@@ -5,7 +5,6 @@
     playing = false,
     busy = false,
     onplay,
-    onsplit,
     onassign,
   } = $props();
 
@@ -39,10 +38,7 @@
     <button class="secondary" onclick={() => onplay?.(version)} disabled={busy}>
       {playing ? 'Playing…' : 'Play'}
     </button>
-    <a class="download" href={version.file_url} download={file_name(version)}>Download</a>
-    <button class="secondary" onclick={() => onsplit?.(version)} disabled={busy}>
-      Split
-    </button>
+    <a class="secondary" href={version.file_url} download={file_name(version)}>Download</a>
     {#if series}
       <button class="secondary" onclick={toggle} disabled={busy}>
         {open ? 'Cancel' : 'Episode…'}
@@ -79,26 +75,10 @@
 </div>
 
 <style>
-  .actions {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.35rem;
-  }
-
   .row {
     display: flex;
     gap: 0.4rem;
     align-items: center;
-  }
-
-  .row button {
-    padding: 0.25rem 0.5rem;
-    font-size: 0.8rem;
-  }
-
-  .download {
-    font-size: 0.8rem;
   }
 
   .num {

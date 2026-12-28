@@ -334,6 +334,7 @@
                   <th>Duration</th>
                   <th>Audio</th>
                   <th>Subtitles</th>
+                  {#if data.entry.media_type === 'series'}<th>Split</th>{/if}
                   <th>Actions</th>
                 </tr>
               </thead>
@@ -351,6 +352,13 @@
                     <td>{format_duration(version.duration_seconds)}</td>
                     <td>{tracks_label(version.audio)}</td>
                     <td>{tracks_label(version.subtitles)}</td>
+                    {#if data.entry.media_type === 'series'}
+                      <td class="actions">
+                        <button class="secondary" onclick={() => split_version(version)} disabled={version_busy === version.id}>
+                          Split
+                        </button>
+                      </td>
+                    {/if}
                     <td class="actions">
                       <VersionActions
                         {version}
@@ -358,7 +366,6 @@
                         playing={playing === version}
                         busy={version_busy === version.id}
                         onplay={(version) => (playing = playing === version ? null : version)}
-                        onsplit={split_version}
                         onassign={assign_version}
                       />
                     </td>
@@ -409,6 +416,7 @@
           <th>Duration</th>
           <th>Audio</th>
           <th>Subtitles</th>
+          {#if data.entry.media_type === 'series'}<th>Split</th>{/if}
           <th>Actions</th>
         </tr>
       </thead>
@@ -426,6 +434,13 @@
             <td>{format_duration(version.duration_seconds)}</td>
             <td>{tracks_label(version.audio)}</td>
             <td>{tracks_label(version.subtitles)}</td>
+            {#if data.entry.media_type === 'series'}
+              <td class="actions">
+                <button class="secondary" onclick={() => split_version(version)} disabled={version_busy === version.id}>
+                  Split
+                </button>
+              </td>
+            {/if}
             <td class="actions">
               <VersionActions
                 {version}
@@ -433,7 +448,6 @@
                 playing={playing === version}
                 busy={version_busy === version.id}
                 onplay={(version) => (playing = playing === version ? null : version)}
-                onsplit={split_version}
                 onassign={assign_version}
               />
             </td>

@@ -46,10 +46,31 @@ button:disabled {
   cursor: default;
 }
 
-button.secondary {
+button.secondary,
+a.secondary {
   background: var(--panel-2);
   color: var(--text);
   border: 1px solid var(--border);
+  border-radius: 6px;
+  text-decoration: none;
+}
+
+button.secondary:hover,
+a.secondary:hover {
+  text-decoration: none;
+  filter: brightness(1.15);
+}
+
+/* Compact, uniform buttons/links in table action cells. */
+.actions button,
+.actions a.secondary {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.25rem 0.5rem;
+  font-family: inherit;
+  font-size: 0.8rem;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 input,

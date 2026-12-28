@@ -64,6 +64,9 @@ type Server struct {
 	posters        *poster_cache.Cache
 	library_search *library_search.Index
 	datasets       *imdb_datasets.Tracker
+	// frame_attempt records entries for which a frame-poster recovery was
+	// already attempted in this process.
+	frame_attempt sync.Map
 	// stream_datasets mirrors the Options field; see there.
 	stream_datasets func(index_db_path string)
 	// reload mirrors the Options field; see there.

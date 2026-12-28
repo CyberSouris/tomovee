@@ -305,6 +305,29 @@ func Test_handle_poster_branches(t *testing.T) {
 	}
 }
 
+// A frame poster file that exists on disk but is not referenced by the
+// entry yet is adopted, so a force rematch that cleared the marker does not
+// leave the poster request without an image.
+func Test_handle_poster_adopts_existing_frame_file(t *testing.T) {
+	server, store := new_test_server(t)
+	ctx := context.Background()
+	id := unmatched_entry_with_version(t, store)
+
+	frame := thumbnail.Local_path(server.cfg.Poster_cache_dir, id)
+	must_no_err(t, os.WriteFile(frame, []byte("frame"), 0o644), "write frame")
+	rec := do_request(t, server, http.MethodGet, "/api/v1/posters/"+itoa(id), "")
+	if rec.Code != http.StatusOK || rec.Body.String() != "frame" {
+		t.Fatalf("frame poster = %d %q", rec.Code, rec.Body.String())
+	}
+	entry, err := store.Get_catalog_entry(ctx, id)
+	if err != nil || entry == nil {
+		t.Fatalf("get entry: %v %v", entry, err)
+	}
+	if entry.Poster_path != thumbnail.Local_marker {
+		t.Errorf("poster_path = %q, want %q", entry.Poster_path, thumbnail.Local_marker)
+	}
+}
+
 func Test_handle_poster_prune(t *testing.T) {
 	server, _ := new_test_server(t)
 

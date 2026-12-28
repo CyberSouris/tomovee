@@ -386,6 +386,12 @@ func input_hints(input Input) []Filename_hint {
 		if alt.Title == "" {
 			continue
 		}
+		// A purely numeric title ("01", "1 900") with no year is an
+		// episode or collection number, not a title, so it must not be
+		// looked up as one.
+		if is_numeric_title(alt.Title) && alt.Year == 0 {
+			continue
+		}
 		dup := false
 		for _, existing := range hints {
 			if existing.Title == alt.Title {
@@ -401,16 +407,26 @@ func input_hints(input Input) []Filename_hint {
 	if len(hints) == 0 {
 		hints = []Filename_hint{{}}
 	}
-	// A compact CamelCase name ("RedDwarf") misses the exact-key lookup of the
-	// offline IMDb index and can also miss a TMDB search. Try a space-separated
-	// reading as a fallback for every name, keeping the original readings first.
-	expanded := make([]Filename_hint, 0, len(hints)*2)
+	expanded := make([]Filename_hint, 0, len(hints)*4)
 	for _, h := range hints {
 		expanded = append(expanded, h)
-		split := split_camel_case(h.Title)
-		if split != h.Title && !has_hint_title(expanded, split) {
+		// A compact CamelCase name ("RedDwarf") misses the exact-key lookup
+		// of the offline IMDb index and can also miss a TMDB search, so try
+		// a space-separated reading as a fallback for every name.
+		if split := split_camel_case(h.Title); split != h.Title && !has_hint_title(expanded, split) {
 			variant := h
 			variant.Title = split
+			expanded = append(expanded, variant)
+		}
+		// Release decoration in the name ("LADY-A-TRAMP-1-cz",
+		// "Asterix 1 - Asterix a Galové") can hide the real title, so try
+		// the progressively cleaned readings too.
+		for _, v := range title_lookup_variants(h.Title) {
+			if has_hint_title(expanded, v) {
+				continue
+			}
+			variant := h
+			variant.Title = v
 			expanded = append(expanded, variant)
 		}
 	}

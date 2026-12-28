@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/cybersouris/tomovee/internal/scanner"
 )
@@ -37,6 +38,9 @@ var (
 	// season/episode pattern failed to match (e.g. a season release folder).
 	season_only_re = regexp.MustCompile(`(?i)^s\d{1,3}$`)
 	camel_case_re  = regexp.MustCompile(`([a-z])([A-Z])`)
+	// date_stamp_re matches pure eight-digit tokens that are release date
+	// stamps ("..._19520524_JonesMM"), not title content.
+	date_stamp_re = regexp.MustCompile(`^\d{8}$`)
 )
 
 // release_tags are scene/quality tokens that carry no title information and
@@ -61,6 +65,17 @@ var release_tags = map[string]bool{
 	"proper": true, "repack": true, "unrated": true, "remastered": true,
 	"subs": true, "subbed": true, "dubbed": true, "hdr": true,
 	"hdr10": true, "dv": true, "10bit": true, "sdr": true,
+}
+
+// localized_tag_words are tokens that name a locale, dubbing language, or
+// release decoration rather than the title ("LADY-A-TRAMP-1-cz",
+// "Lego Ledove kralovstvi - Pomsta papuchalku (CZ dabing) (ANIMOVANY)").
+var localized_tag_words = map[string]bool{
+	"cz": true, "cs": true, "sk": true, "en": true, "de": true, "fr": true,
+	"it": true, "ru": true, "pl": true, "dub": true, "dab": true,
+	"dabing": true, "titulky": true, "anim": true, "animovany": true,
+	"pohádka": true, "pohadka": true, "barevně": true,
+	"česká": true, "ceska": true, "upravená": true, "čr": true,
 }
 
 // Parse_filename extracts a title/year (and series info when present) from a
@@ -162,7 +177,7 @@ func clean_title(raw string) string {
 	).Replace(raw)
 	raw = audio_spec_re.ReplaceAllString(raw, " ")
 
-	fields := strings.Fields(raw)
+	fields := drop_genre_introducer(strings.Fields(raw))
 	kept := make([]string, 0, len(fields))
 	for i := 0; i < len(fields); i++ {
 		field := fields[i]
@@ -173,7 +188,7 @@ func clean_title(raw string) string {
 			i++
 			continue
 		}
-		if is_release_tag(field) {
+		if is_release_tag(field) || localized_tag_words[lower] || date_stamp_re.MatchString(field) {
 			continue
 		}
 		kept = append(kept, field)
@@ -186,6 +201,26 @@ func clean_title(raw string) string {
 	}
 	out := strings.Trim(strings.Join(kept, " "), " -")
 	return strings.Join(strings.Fields(out), " ")
+}
+
+// drop_genre_introducer removes a "fantasy" that introduces another
+// decoration token, as in "Zakletá jeskyně fantasy pohádka SK ČR", while
+// keeping a real title word ("Fantasy Island").
+func drop_genre_introducer(fields []string) []string {
+	out := make([]string, 0, len(fields))
+	for i := 0; i < len(fields); i++ {
+		if fields[i] == "fantasy" && i+1 < len(fields) && is_decoration_token(fields[i+1]) {
+			continue
+		}
+		out = append(out, fields[i])
+	}
+	return out
+}
+
+// is_decoration_token reports whether field names a token clean_title drops
+// as release decoration.
+func is_decoration_token(field string) bool {
+	return localized_tag_words[strings.ToLower(field)] || date_stamp_re.MatchString(field)
 }
 
 // is_release_tag reports whether a token is a scene/quality tag or a release
@@ -219,11 +254,107 @@ func is_season_number(field string) bool {
 // is_junk_suffix reports whether a trailing token looks like a release-group
 // acronym or a leftover quality/container marker rather than a title word.
 func is_junk_suffix(token string) bool {
-	if len(token) < 2 || len(token) > 5 {
+	if len(token) < 2 || len(token) > 8 {
 		return false
 	}
 	for _, r := range token {
 		if r < 'A' || r > 'Z' {
+			return false
+		}
+	}
+	return true
+}
+
+// title_lookup_variants returns fallback readings of a title for the exact
+// key lookups. The first entry repeats the title; later entries add readings
+// with release decoration removed, so a file name like
+// "LADY-A-TRAMP-1-cz" contributes "LADY A TRAMP" and "LADY A TRAMP 1"
+// (after the language tag "cz" is dropped), and "Asterix 1 - Asterix a
+// Galové" also contributes the title without the leading "Asterix 1"
+// collection index. Lookups try the readings in order, so the first one
+// with a hit decides the match.
+func title_lookup_variants(title string) []string {
+	base := strings.TrimSpace(title)
+	out := []string{}
+	seen := map[string]bool{}
+	push := func(s string) {
+		s = strings.TrimSpace(s)
+		if s == "" || seen[s] {
+			return
+		}
+		seen[s] = true
+		out = append(out, s)
+	}
+	push(base)
+	// Hyphen and ampersand splitting: "LADY-A-TRAMP" becomes
+	// "LADY A TRAMP", "RoadRunner&WileECoyote" becomes
+	// "RoadRunner and WileECoyote".
+	split := strings.ReplaceAll(strings.ReplaceAll(base, "&", " and "), "-", " ")
+	if split != base {
+		push(split)
+	}
+	// The cleaned form of the split drops release tags, locale tokens,
+	// date stamps, and trailing junk.
+	cleaned := clean_title(split)
+	// Cut a trailing release year off, the way Parse_filename does, so
+	// "Zootropolis 2016 microbes" reads as "Zootropolis".
+	if year, loc := last_year(cleaned); year > 0 && len(loc) != 0 && loc[0] > 0 {
+		cleaned = strings.TrimSpace(cleaned[:loc[0]])
+	}
+	if cleaned != "" {
+		push(cleaned)
+	}
+	fields := strings.Fields(cleaned)
+	// A leading "<word> <number>" pair is a collection index
+	// ("Asterix 1 Asterix a Galové").
+	if len(fields) > 2 && is_alpha_token(fields[0]) && is_number_token(fields[1]) {
+		push(strings.Join(fields[2:], " "))
+	}
+	// A trailing standalone number is often a part of the file name
+	// ("LADY A TRAMP 1").
+	if len(fields) > 1 && is_number_token(fields[len(fields)-1]) {
+		push(strings.Join(fields[:len(fields)-1], " "))
+	}
+	return out
+}
+
+// is_numeric_title reports whether the title is nothing but digits and
+// spaces, as in "01" or "1 900". Such names are episode/collection numbers,
+// not titles, so they must not drive exact matches on their own.
+func is_numeric_title(title string) bool {
+	for _, r := range title {
+		if r >= '0' && r <= '9' {
+			continue
+		}
+		if unicode.IsSpace(r) {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+// is_alpha_token reports whether field contains at least one letter, so a
+// collection index like "Asterix 1" is told apart from a purely numeric
+// fragment.
+func is_alpha_token(field string) bool {
+	if field == "" {
+		return false
+	}
+	for _, r := range field {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') {
+			return true
+		}
+	}
+	return false
+}
+
+func is_number_token(field string) bool {
+	if field == "" {
+		return false
+	}
+	for _, r := range field {
+		if r < '0' || r > '9' {
 			return false
 		}
 	}

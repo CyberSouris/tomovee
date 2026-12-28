@@ -1046,3 +1046,26 @@ func Test_run_appends_mark_missing_failure(t *testing.T) {
 		t.Errorf("done errors = %d, want %d (the totals must include the failure)", done.Errors, len(result.Errors))
 	}
 }
+
+func Test_is_unusable_extract(t *testing.T) {
+	for _, msg := range []string{
+		"ffmpeg frame at 600s: this build of ffmpeg does not include a \"hevc\" decoder",
+		"ffmpeg frame at 600s: Unknown decoder hevc",
+		"ffmpeg frame at 600s: EBML header parsing failed",
+		"ffmpeg frame at 600s: moov atom not found",
+	} {
+		if !is_unusable_extract(errors.New(msg)) {
+			t.Errorf("is_unusable_extract(%q) = false, want true", msg)
+		}
+	}
+	for _, msg := range []string{
+		"ffmpeg frame at 600s: invalid data",
+	} {
+		if is_unusable_extract(errors.New(msg)) {
+			t.Errorf("is_unusable_extract(%q) = true, want false", msg)
+		}
+	}
+	if is_unusable_extract(nil) {
+		t.Error("is_unusable_extract(nil) = true, want false")
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"strings"
 
 	"github.com/cybersouris/tomovee/internal/thumbnail"
 )
@@ -31,6 +32,10 @@ func (s *Scanner) ensure_frame_poster(ctx context.Context, entry_id int64, video
 				s.ffmpeg_warn.Do(func() {
 					s.opts.Logger.Warn("frame posters disabled: ffmpeg not found on PATH")
 				})
+			} else if is_unusable_extract(err) {
+				s.unusable_warn.Do(func() {
+					s.opts.Logger.Warn("frame poster extraction unavailable: ffmpeg cannot decode this file", "path", video_path)
+				})
 			} else {
 				s.opts.Logger.Debug("frame poster extraction failed", "path", video_path, "error", err)
 			}
@@ -42,4 +47,24 @@ func (s *Scanner) ensure_frame_poster(ctx context.Context, entry_id int64, video
 	if err := s.store.Update_catalog_entry(ctx, entry_id, *entry); err != nil {
 		s.opts.Logger.Debug("poster: save entry failed", "entry", entry_id, "error", err)
 	}
+}
+
+// is_unusable_extract reports whether err's message says ffmpeg cannot
+// extract a frame from the file at all: a missing codec decoder (for example
+// "this build of ffmpeg does not include a hevc decoder") or an unreadable
+// container (an EBML header that fails to parse, or a missing moov atom).
+func is_unusable_extract(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	for _, marker := range []string{
+		"does not include a", "Unknown decoder",
+		"EBML header parsing failed", "moov atom not found",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }

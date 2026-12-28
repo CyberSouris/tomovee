@@ -72,7 +72,8 @@ type Scanner struct {
 	run_mu sync.Mutex
 	lib_mu map[string]*sync.Mutex
 
-	ffmpeg_warn sync.Once
+	ffmpeg_warn   sync.Once
+	unusable_warn sync.Once
 
 	// probe and hash are seams for testing.
 	probe func(context.Context, string) (*metadata.File_info, error)

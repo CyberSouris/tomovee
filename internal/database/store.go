@@ -184,21 +184,25 @@ type Version_ref struct {
 	Status           string
 }
 
-// with_tx runs fn inside a transaction, committing on success.
+// with_tx runs fn inside a transaction, committing on success. A SQLITE_BUSY
+// failure anywhere in the transaction rolls it back and retries fn from the
+// start, so a transient lock never leaves a half-applied write behind.
 func (s *Store) with_tx(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := s.db.db.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("begin transaction: %w", err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if err := fn(tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit transaction: %w", err)
-	}
-	s.changes.Add(1)
-	return nil
+	return Retry_busy(ctx, func() error {
+		tx, err := s.db.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin transaction: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if err := fn(tx); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit transaction: %w", err)
+		}
+		s.changes.Add(1)
+		return nil
+	})
 }
 
 // exec_tx is a convenience for single-statement transactional writes.

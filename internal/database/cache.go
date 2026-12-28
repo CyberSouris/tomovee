@@ -11,8 +11,8 @@ import (
 // are opaque strings (typically JSON) owned by the caller.
 func (s *Store) Cache_get(ctx context.Context, kind, key string) (string, bool, error) {
 	var payload string
-	err := s.db.db.QueryRowContext(ctx,
-		"SELECT payload FROM lookup_cache WHERE kind = ? AND key = ?", kind, key).Scan(&payload)
+	err := s.db.query_row(ctx, []any{&payload},
+		"SELECT payload FROM lookup_cache WHERE kind = ? AND key = ?", kind, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}
@@ -26,9 +26,8 @@ func (s *Store) Cache_get(ctx context.Context, kind, key string) (string, bool, 
 // as absent. A non-positive max_age accepts any age.
 func (s *Store) Cache_get_fresh(ctx context.Context, kind, key string, max_age time.Duration) (string, bool, error) {
 	var payload, created_at string
-	err := s.db.db.QueryRowContext(ctx,
-		"SELECT payload, created_at FROM lookup_cache WHERE kind = ? AND key = ?", kind, key).
-		Scan(&payload, &created_at)
+	err := s.db.query_row(ctx, []any{&payload, &created_at},
+		"SELECT payload, created_at FROM lookup_cache WHERE kind = ? AND key = ?", kind, key)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", false, nil
 	}

@@ -23,7 +23,7 @@ type Library struct {
 
 // List_libraries returns every registered library, ordered by name.
 func (s *Store) List_libraries(ctx context.Context) ([]Library, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT id, name, path, enabled, COALESCE(last_scan, '')
 		FROM library ORDER BY name`)
 	if err != nil {
@@ -48,10 +48,9 @@ func (s *Store) List_libraries(ctx context.Context) ([]Library, error) {
 func (s *Store) Get_library(ctx context.Context, id int64) (*Library, error) {
 	var library Library
 	var enabled int
-	err := s.db.db.QueryRowContext(ctx, `
+	err := s.db.query_row(ctx, []any{&library.Id, &library.Name, &library.Path, &enabled, &library.Last_scan}, `
 		SELECT id, name, path, COALESCE(enabled, 0), COALESCE(last_scan, '')
-		FROM library WHERE id = ?`, id).
-		Scan(&library.Id, &library.Name, &library.Path, &enabled, &library.Last_scan)
+		FROM library WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -227,7 +226,7 @@ func (s *Store) Touch_library(ctx context.Context, name, last_scan string) error
 // scan. A legacy row whose (library, relative path) slot is already taken by a
 // fresher row is dropped. It returns the number of rows rewritten.
 func (s *Store) Normalize_library_versions(ctx context.Context, library Library) (int, error) {
-	rows, err := s.db.db.QueryContext(ctx,
+	rows, err := s.db.query(ctx,
 		"SELECT id, file_path FROM media_file WHERE library_id IS NULL")
 	if err != nil {
 		return 0, err

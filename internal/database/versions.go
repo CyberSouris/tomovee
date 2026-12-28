@@ -167,15 +167,15 @@ func (s *Store) Move_version_to_episode(ctx context.Context, version_id, episode
 // a library, if it is already catalogued. A zero library_id matches legacy
 // rows stored with absolute paths. The returned status is the file's own.
 func (s *Store) Find_version_in_library(ctx context.Context, library_id int64, path string) (Version_ref, bool, error) {
-	row := s.db.db.QueryRowContext(ctx, `
+	var ref Version_ref
+	err := s.db.query_row(ctx, []any{&ref.Id, &ref.Catalog_entry_id, &ref.Episode_id,
+		&ref.Library_id, &ref.File_path, &ref.Size_bytes, &ref.Mtime, &ref.Hash, &ref.Status}, `
 		SELECT id, COALESCE(catalog_entry_id, 0), COALESCE(episode_id, 0),
 		       COALESCE(library_id, 0), file_path, COALESCE(size_bytes, 0),
 		       COALESCE(mtime, ''), COALESCE(hash, ''), status
 		FROM media_file
 		WHERE library_id IS ? AND file_path = ?`, nullable_int(int(library_id)), path)
-	var ref Version_ref
-	if err := row.Scan(&ref.Id, &ref.Catalog_entry_id, &ref.Episode_id,
-		&ref.Library_id, &ref.File_path, &ref.Size_bytes, &ref.Mtime, &ref.Hash, &ref.Status); err != nil {
+	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Version_ref{}, false, nil
 		}
@@ -187,7 +187,7 @@ func (s *Store) Find_version_in_library(ctx context.Context, library_id int64, p
 // List_version_refs returns every catalogued media file, used to detect files
 // that disappeared since the previous scan.
 func (s *Store) List_version_refs(ctx context.Context) ([]Version_ref, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT id, COALESCE(catalog_entry_id, 0), COALESCE(episode_id, 0),
 		       COALESCE(library_id, 0), file_path, COALESCE(size_bytes, 0),
 		       COALESCE(mtime, ''), COALESCE(hash, ''), status
@@ -231,7 +231,7 @@ type Owned_version struct {
 // List_owned_versions returns every stored media file together with the catalog
 // entry that owns it.
 func (s *Store) List_owned_versions(ctx context.Context) ([]Owned_version, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT v.id,
 		       COALESCE(v.catalog_entry_id, ep.catalog_entry_id, 0),
 		       COALESCE(ce.media_type, 0),

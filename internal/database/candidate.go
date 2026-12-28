@@ -46,7 +46,7 @@ func (s *Store) Replace_candidates(ctx context.Context, entry_id int64, candidat
 
 // List_candidates returns the persisted shortlist for one entry, best first.
 func (s *Store) List_candidates(ctx context.Context, entry_id int64) ([]Candidate, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path
 		FROM candidate WHERE catalog_entry_id = ? ORDER BY score DESC, id`, entry_id)
 	if err != nil {
@@ -81,7 +81,7 @@ func (s *Store) List_candidates_for_entries(ctx context.Context, entry_ids []int
 		ids = append(ids, id)
 		placeholders = append(placeholders, "?")
 	}
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path
 		FROM candidate WHERE catalog_entry_id IN (`+strings.Join(placeholders, ",")+`)
 		ORDER BY score DESC, id`, ids...)

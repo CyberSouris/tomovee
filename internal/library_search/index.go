@@ -205,45 +205,49 @@ func wipe_cache_file(db_path string) {
 // cache database is derived data, so a full rebuild is simpler and safer than
 // trying to mirror every write path incrementally.
 func (idx *Index) rebuild(ctx context.Context) error {
-	tx, err := idx.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, "DELETE FROM library_fts"); err != nil {
-		return err
-	}
-	stmt, err := tx.PrepareContext(ctx, `
-		INSERT INTO library_fts
-			(text, kind, catalog_entry_id, display_title, file_name, release_year, media_type, file_path)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	insert := func(text, kind string, entry_id int64, title, name string, year int, media_type, path string) error {
-		_, err := stmt.ExecContext(ctx, text, kind, entry_id, title, name, year, media_type, path)
-		return err
-	}
-	if err := idx.index_files(ctx, insert); err != nil {
-		return err
-	}
-	if err := idx.index_matched_entries(ctx, insert); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return database.Retry_busy(ctx, func() error {
+		tx, err := idx.db.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, "DELETE FROM library_fts"); err != nil {
+			return err
+		}
+		stmt, err := tx.PrepareContext(ctx, `
+			INSERT INTO library_fts
+				(text, kind, catalog_entry_id, display_title, file_name, release_year, media_type, file_path)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+		if err != nil {
+			return err
+		}
+		defer stmt.Close()
+		insert := func(text, kind string, entry_id int64, title, name string, year int, media_type, path string) error {
+			_, err := stmt.ExecContext(ctx, text, kind, entry_id, title, name, year, media_type, path)
+			return err
+		}
+		if err := idx.index_files(ctx, insert); err != nil {
+			return err
+		}
+		if err := idx.index_matched_entries(ctx, insert); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 // index_files adds one searchable row per stored media file, using slashes as
 // token separators so both folder names and the basename can be searched.
 func (idx *Index) index_files(ctx context.Context, insert insert_row) error {
-	rows, err := idx.store.Sql().QueryContext(ctx, `
-		SELECT mf.file_path,
-		       COALESCE(mf.catalog_entry_id, ep.catalog_entry_id, 0) AS entry_id,
-		       COALESCE(ce.title, '') AS title
-		FROM media_file mf
-		LEFT JOIN episode ep ON ep.id = mf.episode_id
-		LEFT JOIN catalog_entry ce ON ce.id = COALESCE(mf.catalog_entry_id, ep.catalog_entry_id)`)
+	rows, err := database.Retry_on_busy(ctx, func() (*sql.Rows, error) {
+		return idx.store.Sql().QueryContext(ctx, `
+			SELECT mf.file_path,
+			       COALESCE(mf.catalog_entry_id, ep.catalog_entry_id, 0) AS entry_id,
+			       COALESCE(ce.title, '') AS title
+			FROM media_file mf
+			LEFT JOIN episode ep ON ep.id = mf.episode_id
+			LEFT JOIN catalog_entry ce ON ce.id = COALESCE(mf.catalog_entry_id, ep.catalog_entry_id)`)
+	})
 	if err != nil {
 		return err
 	}
@@ -266,14 +270,16 @@ func (idx *Index) index_files(ctx context.Context, insert insert_row) error {
 // index_matched_entries adds the matched title and its IMDb aka titles for
 // every entry that owns at least one matched file.
 func (idx *Index) index_matched_entries(ctx context.Context, insert insert_row) error {
-	rows, err := idx.store.Sql().QueryContext(ctx, `
-		SELECT ce.id, ce.title, COALESCE(ce.release_year, 0), ce.media_type, COALESCE(ce.imdb_id, '')
-		FROM catalog_entry ce
-		WHERE EXISTS (
-			SELECT 1 FROM media_file mf
-			WHERE mf.status = 1
-			  AND (mf.catalog_entry_id = ce.id
-			       OR mf.episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = ce.id)))`)
+	rows, err := database.Retry_on_busy(ctx, func() (*sql.Rows, error) {
+		return idx.store.Sql().QueryContext(ctx, `
+			SELECT ce.id, ce.title, COALESCE(ce.release_year, 0), ce.media_type, COALESCE(ce.imdb_id, '')
+			FROM catalog_entry ce
+			WHERE EXISTS (
+				SELECT 1 FROM media_file mf
+				WHERE mf.status = 1
+				  AND (mf.catalog_entry_id = ce.id
+				       OR mf.episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = ce.id)))`)
+	})
 	if err != nil {
 		return err
 	}
@@ -349,13 +355,15 @@ func (idx *Index) Autocomplete(ctx context.Context, query string, limit int) ([]
 	if match == "" {
 		return nil, nil
 	}
-	rows, err := idx.db.QueryContext(ctx, `
-		SELECT kind, catalog_entry_id, display_title, file_name, release_year, media_type, file_path, text
-		FROM library_fts
-		WHERE library_fts MATCH ?
-		ORDER BY CASE kind WHEN 'title' THEN 0 WHEN 'aka' THEN 1 ELSE 2 END,
-		         bm25(library_fts), catalog_entry_id
-		LIMIT ?`, match, max_candidates)
+	rows, err := database.Retry_on_busy(ctx, func() (*sql.Rows, error) {
+		return idx.db.QueryContext(ctx, `
+			SELECT kind, catalog_entry_id, display_title, file_name, release_year, media_type, file_path, text
+			FROM library_fts
+			WHERE library_fts MATCH ?
+			ORDER BY CASE kind WHEN 'title' THEN 0 WHEN 'aka' THEN 1 ELSE 2 END,
+			         bm25(library_fts), catalog_entry_id
+			LIMIT ?`, match, max_candidates)
+	})
 	if err != nil {
 		return nil, err
 	}

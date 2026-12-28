@@ -70,7 +70,7 @@ func (d *Database) Ping(ctx context.Context) error {
 
 // Migrations_applied returns the versions currently recorded as applied.
 func (d *Database) Migrations_applied() ([]int, error) {
-	rows, err := d.db.Query("SELECT version FROM schema_migrations ORDER BY version")
+	rows, err := d.query(context.Background(), "SELECT version FROM schema_migrations ORDER BY version")
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +89,7 @@ func (d *Database) Migrations_applied() ([]int, error) {
 // migrate applies embedded migration SQL files in numeric order, each within
 // its own transaction, recording the version in schema_migrations.
 func (d *Database) migrate() error {
-	if _, err := d.db.Exec(schema_migrations_table()); err != nil {
+	if _, err := d.exec_context(context.Background(), schema_migrations_table()); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
 	applied, err := d.Migrations_applied()
@@ -116,21 +116,23 @@ func (d *Database) apply_migration(m migration) error {
 	if err != nil {
 		return err
 	}
-	tx, err := d.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.Exec(sql); err != nil {
-		return fmt.Errorf("apply migration %d: %w", m.version, err)
-	}
-	if _, err := tx.Exec("INSERT INTO schema_migrations (version) VALUES (?)", m.version); err != nil {
-		return fmt.Errorf("record migration %d: %w", m.version, err)
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit migration %d: %w", m.version, err)
-	}
-	return nil
+	return Retry_busy(context.Background(), func() error {
+		tx, err := d.db.Begin()
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.Exec(sql); err != nil {
+			return fmt.Errorf("apply migration %d: %w", m.version, err)
+		}
+		if _, err := tx.Exec("INSERT INTO schema_migrations (version) VALUES (?)", m.version); err != nil {
+			return fmt.Errorf("record migration %d: %w", m.version, err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit migration %d: %w", m.version, err)
+		}
+		return nil
+	})
 }
 
 type migration struct {

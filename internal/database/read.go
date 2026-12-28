@@ -35,8 +35,7 @@ type Catalog_filter struct {
 // Get_catalog_entry returns one entry with its genres, or (nil, nil) when the
 // id does not exist.
 func (s *Store) Get_catalog_entry(ctx context.Context, id int64) (*Catalog_entry, error) {
-	row := s.db.db.QueryRowContext(ctx, catalog_columns+" WHERE ce.id = ?", id)
-	entry, err := scan_catalog_entry(row)
+	entry, err := scan_row(ctx, s.db, scan_catalog_entry, catalog_columns+" WHERE ce.id = ?", id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -63,7 +62,7 @@ func (s *Store) List_catalog_entries(ctx context.Context, filter Catalog_filter)
 			args = append(args, filter.Offset)
 		}
 	}
-	rows, err := s.db.db.QueryContext(ctx, query, args...)
+	rows, err := s.db.query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -90,13 +89,13 @@ func (s *Store) List_catalog_entries(ctx context.Context, filter Catalog_filter)
 func (s *Store) Count_catalog_entries(ctx context.Context, filter Catalog_filter) (int, error) {
 	where, args := catalog_where(filter)
 	var n int
-	err := s.db.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM catalog_entry ce"+where, args...).Scan(&n)
+	err := s.db.query_row(ctx, []any{&n}, "SELECT COUNT(*) FROM catalog_entry ce"+where, args...)
 	return n, err
 }
 
 // List_episodes returns the episodes of a series entry in broadcast order.
 func (s *Store) List_episodes(ctx context.Context, catalog_entry_id int64) ([]Episode, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT id, catalog_entry_id, COALESCE(season_number, 0), COALESCE(episode_number, 0),
 		       COALESCE(title, '')
 		FROM episode WHERE catalog_entry_id = ?
@@ -121,12 +120,11 @@ func (s *Store) List_episodes(ctx context.Context, catalog_entry_id int64) ([]Ep
 // exist.
 func (s *Store) Get_episode(ctx context.Context, id int64) (*Episode, error) {
 	var episode Episode
-	err := s.db.db.QueryRowContext(ctx, `
+	err := s.db.query_row(ctx, []any{&episode.Id, &episode.Catalog_entry_id, &episode.Season_number,
+		&episode.Episode_number, &episode.Title}, `
 		SELECT id, catalog_entry_id, COALESCE(season_number, 0), COALESCE(episode_number, 0),
 		       COALESCE(title, '')
-		FROM episode WHERE id = ?`, id).
-		Scan(&episode.Id, &episode.Catalog_entry_id, &episode.Season_number,
-			&episode.Episode_number, &episode.Title)
+		FROM episode WHERE id = ?`, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -139,11 +137,11 @@ func (s *Store) Get_episode(ctx context.Context, id int64) (*Episode, error) {
 // Get_series_metadata returns the show-level record, or (nil, nil) if absent.
 func (s *Store) Get_series_metadata(ctx context.Context, catalog_entry_id int64) (*Series_metadata, error) {
 	var meta Series_metadata
-	err := s.db.db.QueryRowContext(ctx, `
+	err := s.db.query_row(ctx, []any{&meta.Catalog_entry_id, &meta.First_air_date, &meta.Last_air_date,
+		&meta.Num_seasons, &meta.Num_episodes}, `
 		SELECT catalog_entry_id, COALESCE(first_air_date, ''), COALESCE(last_air_date, ''),
 		       COALESCE(num_seasons, 0), COALESCE(num_episodes, 0)
-		FROM series_metadata WHERE catalog_entry_id = ?`, catalog_entry_id).
-		Scan(&meta.Catalog_entry_id, &meta.First_air_date, &meta.Last_air_date, &meta.Num_seasons, &meta.Num_episodes)
+		FROM series_metadata WHERE catalog_entry_id = ?`, catalog_entry_id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -175,7 +173,7 @@ func (s *Store) List_versions_for_series_entry(ctx context.Context, catalog_entr
 // Get_version returns a single version row by id, or nil when it does not
 // exist.
 func (s *Store) Get_version(ctx context.Context, id int64) (*Version, error) {
-	version, err := scan_version(s.db.db.QueryRowContext(ctx, version_columns+" WHERE v.id = ?", id))
+	version, err := scan_row(ctx, s.db, scan_version, version_columns+" WHERE v.id = ?", id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
@@ -186,7 +184,7 @@ func (s *Store) Get_version(ctx context.Context, id int64) (*Version, error) {
 }
 
 func (s *Store) list_versions(ctx context.Context, where string, args ...any) ([]Version, error) {
-	rows, err := s.db.db.QueryContext(ctx, version_columns+" WHERE "+where+" ORDER BY v.size_bytes DESC", args...)
+	rows, err := s.db.query(ctx, version_columns+" WHERE "+where+" ORDER BY v.size_bytes DESC", args...)
 	if err != nil {
 		return nil, err
 	}
@@ -216,7 +214,7 @@ func (s *Store) Version_tracks(ctx context.Context, version_id int64) ([]Audio_t
 }
 
 func (s *Store) list_audio_tracks(ctx context.Context, version_id int64) ([]Audio_track, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT COALESCE(language, ''), COALESCE(codec, ''), COALESCE(channels, 0), source
 		FROM audio_track WHERE media_file_id = ? ORDER BY id`, version_id)
 	if err != nil {
@@ -235,7 +233,7 @@ func (s *Store) list_audio_tracks(ctx context.Context, version_id int64) ([]Audi
 }
 
 func (s *Store) list_subtitle_tracks(ctx context.Context, version_id int64) ([]Subtitle_track, error) {
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT COALESCE(language, ''), COALESCE(format, ''), source
 		FROM subtitle_track WHERE media_file_id = ? ORDER BY id`, version_id)
 	if err != nil {
@@ -543,7 +541,7 @@ func (s *Store) attach_genres(ctx context.Context, entries []Catalog_entry) erro
 		FROM catalog_entry_genre ceg JOIN genre g ON g.id = ceg.genre_id
 		WHERE ceg.catalog_entry_id IN (` + strings.Join(placeholders, ",") + `)
 		ORDER BY g.name`
-	rows, err := s.db.db.QueryContext(ctx, query, ids...)
+	rows, err := s.db.query(ctx, query, ids...)
 	if err != nil {
 		return err
 	}
@@ -579,7 +577,7 @@ type Genre_count struct {
 func (s *Store) Genre_counts(ctx context.Context, status string) ([]Genre_count, error) {
 	filter := Catalog_filter{Status: status}
 	where, args := catalog_where(filter)
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT g.name, COUNT(*) FROM genre g
 		JOIN catalog_entry_genre ceg ON ceg.genre_id = g.id
 		JOIN catalog_entry ce ON ce.id = ceg.catalog_entry_id`+where+`
@@ -602,7 +600,7 @@ func (s *Store) Genre_counts(ctx context.Context, status string) ([]Genre_count,
 // List_poster_refs returns the ids of catalog entries that have a poster path.
 // It is used by the poster cache to determine which images to keep.
 func (s *Store) List_poster_refs(ctx context.Context) (map[int64]bool, error) {
-	rows, err := s.db.db.QueryContext(ctx,
+	rows, err := s.db.query(ctx,
 		"SELECT id FROM catalog_entry WHERE poster_path IS NOT NULL AND poster_path != ''")
 	if err != nil {
 		return nil, err
@@ -622,7 +620,7 @@ func (s *Store) List_poster_refs(ctx context.Context) (map[int64]bool, error) {
 // Genre_counts_for_filter returns genre counts among entries matching filter.
 func (s *Store) Genre_counts_for_filter(ctx context.Context, filter Catalog_filter) ([]Genre_count, error) {
 	where, args := catalog_where(filter)
-	rows, err := s.db.db.QueryContext(ctx, `
+	rows, err := s.db.query(ctx, `
 		SELECT g.name, COUNT(DISTINCT ce.id) FROM genre g
 		JOIN catalog_entry_genre ceg ON ceg.genre_id = g.id
 		JOIN catalog_entry ce ON ce.id = ceg.catalog_entry_id`+where+`

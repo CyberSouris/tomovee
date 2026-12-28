@@ -557,6 +557,7 @@
     border-bottom: 1px solid var(--border);
     position: sticky;
     top: 0;
+    z-index: 10;
   }
 
   .brand {

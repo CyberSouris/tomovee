@@ -59,7 +59,9 @@ term: TMDB search (when configured), exact primary/original title keys, and
 exact alternative-title keys. `media_type` is optional (defaults to `movie`).
 Returns `text/event-stream`: each completed lookup emits `event: results` with
 `data: {"source":"...","results":[{tmdb_id,imdb_id,title,year,media_type,overview,poster_url,matched_title}...]}`,
-`event: error` reports a failed source, and `event: done` ends the stream.
+where `title` and `matched_title` keep the original spelling (including
+diacritics) while lookups fold them. `event: error` reports a failed source,
+and `event: done` ends the stream.
 Cancelling the request cancels any lookup still running.
 
 === Background jobs / SSE

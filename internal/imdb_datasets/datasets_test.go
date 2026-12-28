@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/cybersouris/tomovee/internal/matcher"
 	"github.com/cybersouris/tomovee/internal/scanner"
 )
 
@@ -170,18 +171,19 @@ func Test_search_by_akas(t *testing.T) {
 	if len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Fatalf("aka search = %+v, want single matrix entry", got)
 	}
-	if got[0].Matched_title != "matrix" {
-		t.Errorf("matched_title = %q, want the normalized aka key", got[0].Matched_title)
+	if got[0].Matched_title != "Matrix" {
+		t.Errorf("matched_title = %q, want the original aka spelling", got[0].Matched_title)
 	}
 	if titles := index.Search_titles(context.Background(), "Matrix", scanner.Movie); len(titles) != 0 {
 		t.Errorf("primary/original lookup found an aka hit: %+v", titles)
 	}
-	if akas := index.Search_akas(context.Background(), "Matrix", scanner.Movie); len(akas) != 1 || akas[0].Matched_title != "matrix" {
+	if akas := index.Search_akas(context.Background(), "Matrix", scanner.Movie); len(akas) != 1 || akas[0].Matched_title != "Matrix" {
 		t.Errorf("aka lookup = %+v, want the Matrix aka", akas)
 	}
 }
 
-func Test_search_akas_matches_accentless_query(t *testing.T) {
+func accented_aka_index(t *testing.T) *Index {
+	t.Helper()
 	index := New_index([]Title{{
 		Id: "tt9165438", Title_type: "tvSeries",
 		Primary_title: "Gabby's Dollhouse", Original_title: "Gabby's Dollhouse",
@@ -190,17 +192,47 @@ func Test_search_akas_matches_accentless_query(t *testing.T) {
 	akas, err := Parse_akas(strings.NewReader(
 		"titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle\n" +
 			"tt9165438\t1\tGabinin kouzelný domek\tCZ\tcs\timdbDisplay\t\t0\n"))
-	if err != nil {
-		t.Fatalf("parse akas: %v", err)
-	}
+	must_no_err(t, err, "parse akas")
 	index.Index_akas(akas)
+	return index
+}
+
+func Test_search_akas_matches_accentless_query(t *testing.T) {
+	index := accented_aka_index(t)
 
 	got := index.Search("Gabinin kouzelny domek", 0, scanner.Series)
 	if len(got) != 1 || got[0].Id != "tt9165438" {
 		t.Fatalf("accentless aka search = %+v, want Gabby's Dollhouse", got)
 	}
-	if got[0].Matched_title != "gabinin kouzelny domek" {
-		t.Errorf("matched_title = %q, want folded aka key", got[0].Matched_title)
+	if got[0].Matched_title != "Gabinin kouzelný domek" {
+		t.Errorf("matched_title = %q, want the original aka spelling", got[0].Matched_title)
+	}
+	assert_accentless_aka_scores_exactly(t, New_matcher_source(index))
+}
+
+func assert_accentless_aka_scores_exactly(t *testing.T, source matcher.Offline_source) {
+	t.Helper()
+	result := matcher.New(matcher.Options{Offline: source}).Match(context.Background(), matcher.Input{
+		Path: "/s/Gabinin kouzelny domek (2021).mkv", File_name: "Gabinin kouzelny domek (2021).mkv", Kind: scanner.Series,
+	})
+	if !result.Matched || result.Confidence != 1 || result.Title != "Gabby's Dollhouse" {
+		t.Errorf("accentless aka match = %+v, want exact match on Gabby's Dollhouse", result)
+	}
+}
+
+func Test_search_akas_deduplicates_folded_variants(t *testing.T) {
+	index := New_index([]Title{{
+		Id: "tt0133093", Title_type: "movie",
+		Primary_title: "The Matrix", Original_title: "The Matrix",
+		Start_year: 1999,
+	}})
+	index.Index_akas([]Akas{
+		{Id: "tt0133093", Title: "La Matrice"},
+		{Id: "tt0133093", Title: "La Matrice!"},
+	})
+	got := index.Search("La Matrice", 0, scanner.Movie)
+	if len(got) != 1 || got[0].Matched_title != "La Matrice" {
+		t.Errorf("aka search = %+v, want one result with the original spelling", got)
 	}
 }
 

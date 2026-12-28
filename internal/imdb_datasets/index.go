@@ -375,8 +375,8 @@ func (idx *Index) Search_titles(ctx context.Context, query string, want scanner.
 
 // Search_akas returns titles whose normalized alternative title equals the
 // normalized query. It is the second exact lookup, backed by title_aka_key;
-// matched_title is the normalized aka key, so an exact aka hit scores as an
-// exact match instead of being compared to the primary title.
+// matched_title carries the aka's original spelling (not the folded lookup key)
+// so callers display the real title while scoring folds it again.
 func (idx *Index) Search_akas(ctx context.Context, query string, want scanner.Media_type) []Result {
 	key := Normalize_title(query)
 	if key == "" || idx.db == nil {
@@ -386,7 +386,7 @@ func (idx *Index) Search_akas(ctx context.Context, query string, want scanner.Me
 		SELECT t.id, t.title_type, t.primary_title, t.original_title,
 		       t.start_year, t.end_year, t.runtime_minutes, t.genres,
 		       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
-		       a.key AS matched_title
+		       a.title AS matched_title
 		FROM title t
 		JOIN title_aka a ON a.title_id = t.id
 		LEFT JOIN title_rating r ON r.id = t.id
@@ -419,8 +419,10 @@ func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result 
 	return titles
 }
 
+// result_key identifies one way a title matched, folding the matched spelling
+// so two akas that differ only in case or diacritics do not become duplicates.
 func result_key(r Result) string {
-	return r.Id + "\x00" + r.Matched_title
+	return r.Id + "\x00" + Normalize_title(r.Matched_title)
 }
 
 // scan_results converts rows from either exact lookup into Results, filtering
@@ -442,7 +444,7 @@ func scan_results(rows *sql.Rows, want scanner.Media_type) []Result {
 			(want == scanner.Series && media_type != scanner.Series) {
 			continue
 		}
-		key := title.Id + "\x00" + title.Matched_title
+		key := title.Id + "\x00" + Normalize_title(title.Matched_title)
 		if seen[key] {
 			continue
 		}

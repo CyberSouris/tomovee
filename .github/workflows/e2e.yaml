@@ -28,6 +28,10 @@ jobs:
         working-directory: internal/webui
         run: npm ci
 
+      - name: Build frontend
+        working-directory: internal/webui
+        run: npm run build
+
       - name: Install Cypress for e2e
         run: make install-cypress
 
@@ -38,7 +42,9 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y ffmpeg
 
       - name: Build the daemon (embeds the SPA)
-        run: go build -o bin/tomovee ./cmd/tomovee      - name: Mocked-API rendering specs
+        run: go build -o bin/tomovee ./cmd/tomovee
+
+      - name: Mocked-API rendering specs
         working-directory: internal/webui
         run: npm run e2e:mocked
 

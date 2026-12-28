@@ -28,10 +28,10 @@ plus a JSON/SSE REST API.
 
 [source,sh]
 ----
-make build        # builds bin/tomovee using the committed web UI assets
+make build        # builds the web UI (needs Node.js and npm), then bin/tomovee
 make test         # go test ./...
 make vet          # go vet ./...
-make frontend     # rebuilds internal/webui/dist from Svelte sources (needs npm)
+make frontend     # rebuilds the generated internal/webui/dist from Svelte sources
 ----
 
 == Configuration

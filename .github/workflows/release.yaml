@@ -40,6 +40,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: internal/webui/package-lock.json
+
+      - name: Build frontend
+        run: make frontend
+
       - name: Build documentation
         run: |
           sudo apt-get update

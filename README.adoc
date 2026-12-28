@@ -42,20 +42,20 @@ and serves a browsable web UI plus a JSON API.
 
 [source,sh]
 ----
-make build        # builds bin/tomovee using the committed web UI assets
+make build        # builds the web UI (requires Node.js and npm), then bin/tomovee
 make test         # go test ./...
 make vet          # go vet ./...
 ----
 
-To rebuild the web UI from source (requires Node.js and npm):
+To rebuild just the web UI:
 
 [source,sh]
 ----
 make frontend     # cd internal/webui && npm ci && npm run build
 ----
 
-The built assets live in `internal/webui/dist` and are embedded into the binary
-with `go:embed`.
+The generated assets live in `internal/webui/dist` (gitignored apart from a
+`.gitkeep` placeholder) and are embedded into the binary with `go:embed`.
 
 == Configuration
 

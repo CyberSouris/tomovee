@@ -12,9 +12,11 @@ LDFLAGS := -s -w -X main.version=$(VERSION)
 
 .PHONY: all build cross frontend test vet fmt fmt-check clean version run install-cypress e2e coverage
 
-all: frontend build
+all: build
 
-build:
+# The SPA lives in the generated, gitignored internal/webui/dist and is
+# embedded by go:embed, so every binary build needs a fresh frontend first.
+build: frontend
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN) $(PKG)
 
 # Cross-compiled static binaries for the release architectures. SQLite is
@@ -22,7 +24,7 @@ build:
 # the release artifacts: bin/tomovee-linux-<goarch>.
 CROSS_ARCHES := riscv64 arm64
 
-cross:
+cross: frontend
 	@for arch in $(CROSS_ARCHES); do \
 		echo "building bin/tomovee-linux-$$arch"; \
 		CGO_ENABLED=0 GOOS=linux GOARCH=$$arch \
@@ -66,7 +68,7 @@ coverage: $(BIN_CVR) install-cypress
 	go tool covdata textfmt -i=$(abspath $(COVER_DIR)/merged) -o=coverage.out
 	rm -rf $(COVER_DIR)
 
-$(BIN_CVR):
+$(BIN_CVR): frontend
 	go build -cover -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_CVR) $(PKG)
 
 test:

@@ -1,6 +1,6 @@
 // Settings and the library list, driven through the real API. The fixture
-// config registers two libraries: the spec deletes the deliberately empty
-// Archive one so the catalog the correction specs built stays untouched.
+// config registers two libraries, so both are config-defined and the spec only
+// has to prove the API refuses to delete them from the database.
 
 describe('settings and libraries', () => {
   // /api/v1/match/status always reports the most recent matching job.
@@ -63,18 +63,18 @@ describe('settings and libraries', () => {
     });
   });
 
-  it('deletes a library and leaves the other one alone', () => {
+  it('refuses to delete a library that is defined in the config file', () => {
     cy.request('/api/v1/libraries').then((response) => {
       expect(response.body.map((library) => library.name)).to.have.members(['Movies', 'Archive']);
     });
-    cy.request({ method: 'DELETE', url: '/api/v1/libraries/Archive' }).then((response) => {
-      expect(response.status).to.eq(200);
-      const names = response.body.libraries.map((library) => library.name);
-      expect(names).to.deep.eq(['Movies']);
+    cy.request({ method: 'DELETE', url: '/api/v1/libraries/Archive', failOnStatusCode: false }).then((response) => {
+      expect(response.status).to.eq(409);
+      expect(response.body.error).to.contain('config file');
     });
+    // The rejected delete must leave the list exactly as the config declares it.
     cy.request('/api/v1/libraries').then((response) => {
       const names = response.body.map((library) => library.name);
-      expect(names).to.deep.eq(['Movies']);
+      expect(names).to.have.members(['Movies', 'Archive']);
     });
   });
 

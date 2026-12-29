@@ -142,4 +142,14 @@ func Test_Debug_imdb_search_with_real_index(t *testing.T) {
 	if hit.Title != "Zootopia" || hit.Matched_title != "Zootropolis: Město zvířat" {
 		t.Errorf("unexpected hit: %+v", hit)
 	}
+
+	target = "/api/v1/debug/imdb/search?q=" + url.QueryEscape("Asterix")
+	recorder = do_request(t, server, "GET", target, "")
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body: %s", recorder.Code, http.StatusOK, recorder.Body.String())
+	}
+	response = decode[debug_imdb_search_response](t, recorder)
+	if len(response.Results) != 1 || response.Results[0].Matched_title != "Asterix a Kleopatra" {
+		t.Errorf("search for Asterix = %+v, want the Asterix a Kleopatra title", response.Results)
+	}
 }

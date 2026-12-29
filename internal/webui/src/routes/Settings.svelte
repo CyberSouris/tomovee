@@ -300,13 +300,15 @@
       </span>
     </p>
     <label class="toggle">
-      <input type="checkbox" bind:checked={settings.debug_imdb_search} />
+      <input type="checkbox" bind:checked={settings.debug_imdb_search} onchange={() => save()} />
       Enable debug IMDb dataset search
     </label>
     {#if settings.debug_imdb_search}
       <div class="debug-search">
         <p class="muted">
-          Search the local IMDb dataset index (titles and alternative titles).
+          Search the local IMDb dataset index (titles and alternative
+          titles; a query matches any spelling containing all of its
+          words).
         </p>
         <div class="field">
           <label for="debug-q">Query</label>

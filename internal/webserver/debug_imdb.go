@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/cybersouris/tomovee/internal/imdb_datasets"
 	"github.com/cybersouris/tomovee/internal/scanner"
 )
 
@@ -53,6 +54,31 @@ func debug_media_types(raw string) []scanner.Media_type {
 	}
 }
 
+// offline_index returns the local IMDb index behind src when the source
+// exposes it.
+func offline_index(src any) (*imdb_datasets.Index, bool) {
+	provider, ok := src.(interface {
+		Index() *imdb_datasets.Index
+	})
+	if !ok {
+		return nil, false
+	}
+	return provider.Index(), true
+}
+
+// debug_type_matches reports whether a result of the requested media type
+// passes the optional type filter.
+func debug_type_matches(raw string, kind scanner.Media_type) bool {
+	switch raw {
+	case "movie":
+		return kind == scanner.Movie
+	case "series":
+		return kind == scanner.Series
+	default:
+		return true
+	}
+}
+
 // debug_media_type_name names a media type for JSON responses.
 func debug_media_type_name(kind scanner.Media_type) string {
 	if kind == scanner.Series {
@@ -87,21 +113,38 @@ func (s *Server) handle_debug_imdb_search(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var hits []debug_imdb_hit
-	for _, want := range debug_media_types(r.URL.Query().Get("type")) {
-		results, err := src.Search(r.Context(), query, 0, want)
-		if err != nil {
-			s.internal_error(w, err, "search offline imdb dataset")
-			return
-		}
+	if index, ok := offline_index(src); ok && index != nil {
+		results := index.Search_contains(r.Context(), query)
 		for _, result := range results {
+			if !debug_type_matches(r.URL.Query().Get("type"), result.Media_type) {
+				continue
+			}
 			hits = append(hits, debug_imdb_hit{
-				Imdb_id:       result.Imdb_id,
+				Imdb_id:       result.Id,
 				Title:         result.Title,
 				Matched_title: result.Matched_title,
 				Year:          result.Year,
 				Media_type:    debug_media_type_name(result.Media_type),
 				Genres:        result.Genres,
 			})
+		}
+	} else {
+		for _, want := range debug_media_types(r.URL.Query().Get("type")) {
+			results, err := src.Search(r.Context(), query, 0, want)
+			if err != nil {
+				s.internal_error(w, err, "search offline imdb dataset")
+				return
+			}
+			for _, result := range results {
+				hits = append(hits, debug_imdb_hit{
+					Imdb_id:       result.Imdb_id,
+					Title:         result.Title,
+					Matched_title: result.Matched_title,
+					Year:          result.Year,
+					Media_type:    debug_media_type_name(result.Media_type),
+					Genres:        result.Genres,
+				})
+			}
 		}
 	}
 	write_json(w, http.StatusOK, debug_imdb_search_response{Query: query, Results: hits})

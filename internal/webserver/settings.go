@@ -168,14 +168,7 @@ func (s *Server) handle_settings_put(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if update.Debug_imdb_search != nil {
-		value := "false"
-		if *update.Debug_imdb_search {
-			value = "true"
-		}
-		if err := s.store.Config_set(r.Context(), debug_imdb_setting, value); err != nil {
-			s.internal_error(w, err, "persist debug_imdb_search")
-			return
-		}
+		s.debug_imdb = *update.Debug_imdb_search
 	}
 	// Persist the editable source settings as overrides and mirror them onto
 	// the live config so the status endpoints reflect the saved values.
@@ -357,11 +350,7 @@ func (s *Server) settings(r *http.Request) (settings_response, error) {
 	} else if ok {
 		response.Watch_enabled = value == "true"
 	}
-	if value, ok, err := s.store.Config_get(r.Context(), debug_imdb_setting); err != nil {
-		return response, err
-	} else if ok {
-		response.Debug_imdb_search = value == "true"
-	}
+	response.Debug_imdb_search = s.debug_imdb
 	libraries, err := s.store.List_libraries(r.Context())
 	if err != nil {
 		return response, err

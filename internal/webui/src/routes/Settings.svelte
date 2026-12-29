@@ -165,15 +165,19 @@
 
   let debug_query = $state('');
   let debug_results = $state(null);
+  let debug_searching = $state(false);
 
   async function debug_search() {
-    if (!debug_query.trim()) return;
+    if (!debug_query.trim() || debug_searching) return;
+    debug_searching = true;
     try {
       const data = await api_get('/api/v1/debug/imdb/search?q=' + encodeURIComponent(debug_query.trim()));
       debug_results = data.results || [];
     } catch (err) {
       debug_results = null;
       error = err.message;
+    } finally {
+      debug_searching = false;
     }
   }
 
@@ -314,7 +318,10 @@
           <label for="debug-q">Query</label>
           <input id="debug-q" type="text" bind:value={debug_query} onkeydown={enter_debug_search} />
         </div>
-        <button class="secondary" onclick={debug_search} disabled={!debug_query.trim()}>Search</button>
+        <button class="secondary" onclick={debug_search} disabled={!debug_query.trim() || debug_searching}>
+          {debug_searching ? 'Searching…' : 'Search'}
+        </button>
+        {#if debug_searching}<p class="muted">Searching the local IMDb dataset index…</p>{/if}
         {#if debug_results}
           <ul>
             {#each debug_results as hit}

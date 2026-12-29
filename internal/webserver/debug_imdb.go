@@ -1,16 +1,11 @@
 package webserver
 
 import (
-	"context"
 	"net/http"
 
 	"github.com/cybersouris/tomovee/internal/imdb_datasets"
 	"github.com/cybersouris/tomovee/internal/scanner"
 )
-
-// debug_imdb_setting is the persisted settings key that enables the debug
-// IMDb dataset search API from the web UI.
-const debug_imdb_setting = "debug_imdb_search"
 
 // debug_imdb_hit is one local IMDb dataset match returned by the debug API.
 type debug_imdb_hit struct {
@@ -30,15 +25,8 @@ type debug_imdb_search_response struct {
 
 // debug_imdb_enabled reports whether the debug IMDb dataset search API has
 // been enabled through the web UI settings.
-func (s *Server) debug_imdb_enabled(ctx context.Context) bool {
-	if s.store == nil {
-		return false
-	}
-	value, ok, err := s.store.Config_get(ctx, debug_imdb_setting)
-	if err != nil || !ok {
-		return false
-	}
-	return value == "true"
+func (s *Server) debug_imdb_enabled() bool {
+	return s.debug_imdb
 }
 
 // debug_media_types returns the media types to search: the requested type,
@@ -94,7 +82,7 @@ func debug_media_type_name(kind scanner.Media_type) string {
 // the dataset. It is a debug API: it responds 404 until it is enabled in
 // the Settings page.
 func (s *Server) handle_debug_imdb_search(w http.ResponseWriter, r *http.Request) {
-	if !s.debug_imdb_enabled(r.Context()) {
+	if !s.debug_imdb_enabled() {
 		write_error(w, http.StatusNotFound, "debug imdb search is disabled; enable it in Settings")
 		return
 	}

@@ -67,6 +67,10 @@ type Server struct {
 	// frame_attempt records entries for which a frame-poster recovery was
 	// already attempted in this process.
 	frame_attempt sync.Map
+	// debug_imdb records whether the debug IMDb dataset search API is
+	// enabled through the web UI. It is runtime state only: it is not
+	// persisted, so a fresh start has it disabled.
+	debug_imdb bool
 	// stream_datasets mirrors the Options field; see there.
 	stream_datasets func(index_db_path string)
 	// reload mirrors the Options field; see there.

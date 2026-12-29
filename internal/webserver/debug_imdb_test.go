@@ -153,3 +153,19 @@ func Test_Debug_imdb_search_with_real_index(t *testing.T) {
 		t.Errorf("search for Asterix = %+v, want the Asterix a Kleopatra title", response.Results)
 	}
 }
+
+func Test_Debug_imdb_search_not_persisted(t *testing.T) {
+	server, store := new_test_server_with_offline(t, debug_offline{})
+	if recorder := do_request(t, server, "PUT", "/api/v1/settings", `{"debug_imdb_search":true}`); recorder.Code != http.StatusOK {
+		t.Fatalf("enable debug api: status = %d", recorder.Code)
+	}
+	if _, ok, err := store.Config_get(context.Background(), "debug_imdb_search"); err != nil || ok {
+		t.Fatalf("debug flag persisted: ok=%v err=%v", ok, err)
+	}
+	// A fresh server must have the debug api disabled.
+	fresh, _ := new_test_server(t)
+	recorder := do_request(t, fresh, "GET", "/api/v1/debug/imdb/search?q=Matrix", "")
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d", recorder.Code, http.StatusNotFound)
+	}
+}

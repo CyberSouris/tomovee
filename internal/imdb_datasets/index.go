@@ -24,6 +24,7 @@ type Result struct {
 	Rating          float64
 	Votes           int
 	Matched_title   string
+	Fuzzy           bool // true when found through the prefix fallback, not an exact key
 }
 
 // Episode_ref links an episode's tconst to its position within a series.
@@ -204,7 +205,7 @@ func (idx *Index) Count() int {
 	var n int
 	_ = idx.db.QueryRow(`
 		SELECT COUNT(*) FROM title
-		WHERE title_type IN ('movie', 'tvMovie', 'tvSpecial', 'tvSeries', 'tvMiniSeries')`).Scan(&n)
+		WHERE title_type IN ('movie', 'tvMovie', 'tvSpecial', 'short', 'tvSeries', 'tvMiniSeries')`).Scan(&n)
 	return n
 }
 
@@ -400,24 +401,60 @@ func (idx *Index) Search_akas(ctx context.Context, query string, want scanner.Me
 
 // Search runs both exact lookups (primary/original titles and akas) and merges
 // their results, keeping distinct matched titles for the same IMDb id so the
-// automatcher can score every way a title matched and pick the best one.
-func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result {
+// automatcher can score every way a title matched and pick the best one. When
+// the exact lookups miss or only find titles from a different decade, it falls
+// back to an indexed prefix search over distinctive title tokens.
+func (idx *Index) Search(query string, year int, want scanner.Media_type) []Result {
 	ctx := context.Background()
-	titles := idx.Search_titles(ctx, query, want)
-	akas := idx.Search_akas(ctx, query, want)
-	if len(titles) == 0 {
-		return akas
+	exact := merge_results(idx.Search_titles(ctx, query, want), idx.Search_akas(ctx, query, want))
+	if len(exact) > 0 && (year <= 0 || has_close_year(exact, year)) {
+		return exact
 	}
-	seen := make(map[string]bool, len(titles)+len(akas))
-	for _, r := range titles {
-		seen[result_key(r)] = true
+	return merge_results(exact, idx.search_prefix(ctx, query, year, want))
+}
+
+func merge_results(a, b []Result) []Result {
+	if len(a) == 0 {
+		return b
 	}
-	for _, r := range akas {
-		if !seen[result_key(r)] {
-			titles = append(titles, r)
+	if len(b) == 0 {
+		return a
+	}
+	seen := make(map[string]bool, len(a)+len(b))
+	out := make([]Result, 0, len(a)+len(b))
+	for _, r := range a {
+		key := result_key(r)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, r)
+	}
+	for _, r := range b {
+		key := result_key(r)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, r)
+	}
+	return out
+}
+
+func has_close_year(results []Result, year int) bool {
+	for _, r := range results {
+		if r.Year > 0 && abs_year(r.Year-year) <= 3 {
+			return true
 		}
 	}
-	return titles
+	return false
+}
+
+func abs_year(n int) int {
+	if n < 0 {
+		return -n
+	}
+	return n
 }
 
 // Search_contains returns matches for a query whose matched spelling

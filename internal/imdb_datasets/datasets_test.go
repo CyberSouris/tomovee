@@ -87,6 +87,26 @@ tt0903747	1	Breaking Bad	US	en	original		0
 	}
 }
 
+func Test_parse_akas_with_quoted_titles(t *testing.T) {
+	tsv := "titleId\tordering\ttitle\tregion\tlanguage\ttypes\tattributes\tisOriginalTitle\n" +
+		"tt9000001\t1\t\"Synthetic Title\" and More\tXX\txx\timdbDisplay\t\\N\t0\n" +
+		"tt9000001\t2\tLocalized Synthetic Name\tCZ\tcs\timdbDisplay\t\\N\t0\n" +
+		"tt9000001\t3\tAnother Name\tSK\tsk\timdbDisplay\t\\N\t0\n"
+	akas, err := Parse_akas(strings.NewReader(tsv))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	if len(akas) != 3 {
+		t.Fatalf("akas = %d, want 3; rows after a quote were swallowed", len(akas))
+	}
+	if akas[0].Title != "\"Synthetic Title\" and More" || akas[1].Title != "Localized Synthetic Name" {
+		t.Errorf("akas = %+v, want literal quotes and intact following rows", akas)
+	}
+	if akas[1].Region != "CZ" || akas[2].Region != "SK" {
+		t.Errorf("regions shifted: %+v", akas)
+	}
+}
+
 func Test_parse_episodes(t *testing.T) {
 	tsv := `tconst	parentTconst	seasonNumber	episodeNumber
 tt1586952	tt0903747	1	1
@@ -268,8 +288,8 @@ func Test_open_directory_loads_optional_datasets(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open directory: %v", err)
 	}
-	if index.Count() != 7 {
-		t.Errorf("count = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count = %d, want 8", index.Count())
 	}
 	if got := index.Search("Matrix", 0, scanner.Movie); len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Errorf("aka search = %+v", got)
@@ -301,8 +321,8 @@ func Test_open_gzip(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if index.Count() != 7 {
-		t.Errorf("count = %d, want 7 catalogued titles (short + videoGame excluded)", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count = %d, want 8 catalogued titles (videoGame excluded)", index.Count())
 	}
 	if got := index.Search("The Matrix", 1999, scanner.Movie); len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Errorf("search = %+v", got)
@@ -409,8 +429,8 @@ func Test_search_filters_by_media_type(t *testing.T) {
 
 func Test_search_unknown_or_stripped_types(t *testing.T) {
 	index := must_index(t)
-	if got := index.Search("Some Short", 0, scanner.Movie); len(got) != 0 {
-		t.Errorf("short should not be catalogued: %+v", got)
+	if got := index.Search("Some Short", 0, scanner.Movie); len(got) != 1 || got[0].Id != "tt0000001" {
+		t.Errorf("short should be catalogued as a movie: %+v", got)
 	}
 	if got := index.Search("Some Game", 0, scanner.Movie); len(got) != 0 {
 		t.Errorf("videoGame should not be catalogued: %+v", got)
@@ -445,8 +465,8 @@ func Test_open_reuses_and_rebuilds_index(t *testing.T) {
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
-	if index.Count() != 7 {
-		t.Fatalf("count = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Fatalf("count = %d, want 8", index.Count())
 	}
 	if err := index.Close(); err != nil {
 		t.Fatalf("close: %v", err)
@@ -471,8 +491,8 @@ func Test_open_reuses_and_rebuilds_index(t *testing.T) {
 		t.Fatalf("reopen after touch: %v", err)
 	}
 	defer index.Close()
-	if index.Count() != 7 {
-		t.Errorf("count after rebuild = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count after rebuild = %d, want 8", index.Count())
 	}
 }
 
@@ -488,8 +508,8 @@ func Test_open_single_file_builds_sidecar_index(t *testing.T) {
 		t.Fatalf("open: %v", err)
 	}
 	defer index.Close()
-	if index.Count() != 7 {
-		t.Errorf("count = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count = %d, want 8", index.Count())
 	}
 	if _, err := os.Stat(filepath.Join(dir, Index_db_name)); err != nil {
 		t.Errorf("sidecar index not created: %v", err)

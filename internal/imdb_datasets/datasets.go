@@ -6,9 +6,9 @@
 package imdb_datasets
 
 import (
+	"bufio"
 	"compress/gzip"
 	"context"
-	"encoding/csv"
 	"fmt"
 	"io"
 	"log/slog"
@@ -184,31 +184,74 @@ func Parse_ratings(r io.Reader) ([]Rating, error) {
 	return ratings, nil
 }
 
+// tsv_reader reads IMDb's tab-separated exports one line at a time. IMDb TSVs
+// have no CSV quoting: quotes inside a title (e.g. `"Some Title" and More`) are
+// literal characters, and `\N` denotes null. encoding/csv with LazyQuotes
+// treats a leading quote as an opening quoted field and then swallows every
+// following line until it finds a closing quote, corrupting one row and losing
+// all the alternative titles in between.
+type tsv_reader struct {
+	scanner *bufio.Scanner
+	columns int
+}
+
+// tsv_parse_error marks a single malformed line that each_row can skip without
+// aborting an import.
+type tsv_parse_error struct {
+	err error
+}
+
+func (e *tsv_parse_error) Error() string { return e.err.Error() }
+func (e *tsv_parse_error) Unwrap() error { return e.err }
+
 // make_tsv_reader validates a TSV dataset header and returns the reader plus
 // its column index.
-func make_tsv_reader(r io.Reader, _ string, required []string) (*csv.Reader, map[string]int, error) {
-	reader := csv.NewReader(r)
-	reader.Comma = '\t'
-	reader.FieldsPerRecord = -1
-	reader.LazyQuotes = true
+func make_tsv_reader(r io.Reader, name string, required []string) (*tsv_reader, map[string]int, error) {
+	scanner := bufio.NewScanner(r)
+	scanner.Buffer(make([]byte, 0, 64*1024), 16*1024*1024)
+	reader := &tsv_reader{scanner: scanner}
 
-	header, err := reader.Read()
+	header, err := reader.raw_line()
 	if err != nil {
 		if err == io.EOF {
 			return reader, nil, nil
 		}
 		return nil, nil, fmt.Errorf("imdb_datasets: read header: %w", err)
 	}
+	reader.columns = len(header)
 	column := make(map[string]int, len(header))
-	for i, name := range header {
-		column[name] = i
+	for i, title := range header {
+		column[title] = i
 	}
-	for _, name := range required {
-		if _, ok := column[name]; !ok {
-			return nil, nil, fmt.Errorf("imdb_datasets: missing column %q in %s", name, name)
+	for _, title := range required {
+		if _, ok := column[title]; !ok {
+			return nil, nil, fmt.Errorf("imdb_datasets: missing column %q in %s", title, name)
 		}
 	}
 	return reader, column, nil
+}
+
+func (r *tsv_reader) raw_line() ([]string, error) {
+	if !r.scanner.Scan() {
+		if err := r.scanner.Err(); err != nil {
+			return nil, err
+		}
+		return nil, io.EOF
+	}
+	return strings.Split(r.scanner.Text(), "\t"), nil
+}
+
+// Read returns the tab-separated fields of the next line, never interpreting
+// quotes as field delimiters.
+func (r *tsv_reader) Read() ([]string, error) {
+	rec, err := r.raw_line()
+	if err != nil {
+		return nil, err
+	}
+	if len(rec) < r.columns {
+		return nil, &tsv_parse_error{err: fmt.Errorf("imdb_datasets: expected %d columns, got %d", r.columns, len(rec))}
+	}
+	return rec, nil
 }
 
 func column_getter(column map[string]int) func([]string, string) string {
@@ -376,11 +419,12 @@ func (r gzip_reader) Close() error {
 }
 
 // media_type_of maps an IMDb titleType to the catalog media type. Movies are
-// "movie"/"tvMovie"/"tvSpecial"; series are "tvSeries"/"tvMiniSeries".
-// Unknown types (short, video, videoGame, ...) are not catalogued.
+// "movie"/"tvMovie"/"tvSpecial"/"short" (theatrical shorts in a media library
+// are catalogued as movies); series are "tvSeries"/"tvMiniSeries".
+// Unknown types (video, videoGame, ...) are not catalogued.
 func media_type_of(title_type string) (scanner.Media_type, bool) {
 	switch title_type {
-	case "movie", "tvMovie", "tvSpecial":
+	case "movie", "tvMovie", "tvSpecial", "short":
 		return scanner.Movie, true
 	case "tvSeries", "tvMiniSeries":
 		return scanner.Series, true

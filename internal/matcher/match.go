@@ -20,6 +20,9 @@ const (
 	// default_min_confidence is the threshold a search result must reach to be
 	// accepted without manual review.
 	default_min_confidence = 0.6
+	// fuzzy_min_confidence is the stricter threshold for candidates found by
+	// prefix/approximate offline lookup rather than an exact title key.
+	fuzzy_min_confidence = 0.8
 	// max_candidates is how many alternatives are surfaced for manual matching.
 	max_candidates = 5
 )
@@ -124,6 +127,9 @@ type Offline_candidate struct {
 	Media_type    scanner.Media_type
 	Genres        []string
 	Matched_title string
+	// Fuzzy marks a candidate found by approximate lookup rather than an exact
+	// title key, so automatic acceptance can require more confidence.
+	Fuzzy bool
 }
 
 // Input describes a single file to identify.
@@ -624,6 +630,7 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 	m.logger.Debug("match: imdb datasets candidates",
 		"title", hint.Title, "year", hint.Year, "count", len(candidates))
 	scored := make([]Candidate, 0, len(candidates))
+	confident := make([]Candidate, 0, len(candidates))
 	for _, c := range candidates {
 		reference := c.Matched_title
 		if reference == "" {
@@ -632,31 +639,39 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 		score := score_match(hint.Title, hint.Year, reference, c.Year)
 		m.logger.Debug("match: imdb datasets candidate",
 			"imdb_id", c.Imdb_id, "title", reference, "year", c.Year, "score", score)
-		scored = append(scored, Candidate{
+		candidate := Candidate{
 			Source:  "imdb-datasets",
 			Imdb_id: c.Imdb_id,
 			Title:   c.Title,
 			Year:    c.Year,
 			Score:   score,
 			Genres:  c.Genres,
-		})
+		}
+		scored = append(scored, candidate)
+		// Approximate candidates stay in the manual picker, but need a higher
+		// score before they can be accepted automatically.
+		if !c.Fuzzy || score >= fuzzy_min_confidence {
+			confident = append(confident, candidate)
+		}
 	}
 	sort.SliceStable(scored, func(i, j int) bool { return scored[i].Score > scored[j].Score })
+	sort.SliceStable(confident, func(i, j int) bool { return confident[i].Score > confident[j].Score })
 	scored = dedupe_candidates(scored)
+	confident = dedupe_candidates(confident)
 	result.Candidates = top_candidates(merge_candidates(result.Candidates, scored), max_candidates)
-	if result.Matched || len(scored) == 0 {
+	if result.Matched || len(confident) == 0 {
 		return
 	}
 
-	best := scored[0]
+	best := confident[0]
 	if best.Score < m.min_confidence {
 		m.logger.Debug("match: offline below threshold",
 			"title", hint.Title, "best_score", best.Score, "min_confidence", m.min_confidence)
 		return
 	}
-	if len(scored) > 1 && scored[1].Score >= best.Score {
+	if len(confident) > 1 && confident[1].Score >= best.Score {
 		m.logger.Debug("match: offline ambiguous", "title", hint.Title,
-			"best_score", best.Score, "tie_score", scored[1].Score)
+			"best_score", best.Score, "tie_score", confident[1].Score)
 		return // ambiguous (e.g. identical title/year remakes): manual review
 	}
 	m.logger.Debug("match: offline accepted", "title", best.Title, "year", best.Year,

@@ -62,8 +62,8 @@ func Test_open_stream_builds_index_from_http(t *testing.T) {
 		t.Fatalf("open stream: %v", err)
 	}
 	defer index.Close()
-	if index.Count() != 7 {
-		t.Errorf("count = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count = %d, want 8", index.Count())
 	}
 	if got := index.Search("Matrix", 0, scanner.Movie); len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Errorf("aka search = %+v", got)
@@ -136,8 +136,8 @@ func Test_open_path_reuses_streamed_index(t *testing.T) {
 		t.Fatalf("reopen streamed directory: %v", err)
 	}
 	defer index.Close()
-	if index.Count() != 7 {
-		t.Errorf("count = %d, want 7", index.Count())
+	if index.Count() != 8 {
+		t.Errorf("count = %d, want 8", index.Count())
 	}
 	if got := index.Search("Matrix", 0, scanner.Movie); len(got) != 1 || got[0].Id != "tt0133093" {
 		t.Errorf("aka search after reuse = %+v", got)

@@ -2,7 +2,6 @@ package imdb_datasets
 
 import (
 	"database/sql"
-	"encoding/csv"
 	"errors"
 	"fmt"
 	"io"
@@ -21,9 +20,10 @@ import (
 // datasets later never requires loading them into RAM.
 const Index_db_name = "tomovee_imdb.db"
 
-// schema_version is bumped whenever the index schema changes; an existing
-// index file with an older version is rebuilt on the next open.
-const schema_version = 4
+// schema_version is bumped whenever the index schema or the way exports are
+// parsed changes; an existing index file with an older version is rebuilt on
+// the next open. Version 5 fixes title.akas rows that CSV quoting swallowed.
+const schema_version = 5
 
 // Build_step names the stages of building the datasets index database.
 type Build_step string
@@ -495,7 +495,7 @@ func each_row(r io.Reader, name string, required []string, logs *slog.Logger, fn
 			return nil
 		}
 		if err != nil {
-			var parse_err *csv.ParseError
+			var parse_err *tsv_parse_error
 			if !errors.As(err, &parse_err) {
 				return fmt.Errorf("imdb_datasets: parse row: %w", err)
 			}

@@ -116,8 +116,12 @@ func score_match(query string, year int, candidate_title string, candidate_year 
 			score += 0.15
 		case d <= 1:
 			score += 0.05
-		default:
+		case d <= 10:
 			score -= 0.25
+		default:
+			// A decades-long gap signals a remake or a different film with
+			// the same name, not the file's release.
+			score -= 0.5
 		}
 	}
 	if score < 0 {

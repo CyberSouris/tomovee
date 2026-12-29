@@ -41,6 +41,9 @@ var (
 	// date_stamp_re matches pure eight-digit tokens that are release date
 	// stamps ("..._19520524_JonesMM"), not title content.
 	date_stamp_re = regexp.MustCompile(`^\d{8}$`)
+	// date_stamp_search_re locates an eight-digit release date stamp anywhere
+	// in a raw name so its year can be recovered and trailing credits dropped.
+	date_stamp_search_re = regexp.MustCompile(`(?:^|[^0-9])(19\d{2}|20\d{2})\d{4}(?:[^0-9]|$)`)
 )
 
 // release_tags are scene/quality tokens that carry no title information and
@@ -102,7 +105,7 @@ func Parse_filename(name string) Filename_hint {
 	if len(loc) != 0 && loc[0] > 0 {
 		cutoff = loc[0]
 	} else {
-		year = 0
+		year = date_stamp_year(base)
 	}
 	title := clean_title(base[:cutoff])
 	if title == "" {
@@ -133,13 +136,28 @@ func Parse_foldername(name string) Filename_hint {
 	if len(loc) != 0 && loc[0] > 0 {
 		cutoff = loc[0]
 	} else {
-		year = 0
+		year = date_stamp_year(name)
 	}
 	title := clean_title(name[:cutoff])
 	if title == "" {
 		title = clean_title(name)
 	}
 	return Filename_hint{Title: title, Year: year}
+}
+
+// date_stamp_year recovers the release year from an eight-digit YYYYMMDD
+// release date stamp such as "19520524" when no ordinary four-digit year is
+// present. It returns 0 when s has no valid date stamp.
+func date_stamp_year(s string) int {
+	match := date_stamp_search_re.FindStringSubmatch(s)
+	if len(match) < 2 {
+		return 0
+	}
+	year, err := strconv.Atoi(match[1])
+	if err != nil {
+		return 0
+	}
+	return year
 }
 
 // last_year returns the last plausible release year in s and the location of
@@ -188,7 +206,12 @@ func clean_title(raw string) string {
 			i++
 			continue
 		}
-		if is_release_tag(field) || localized_tag_words[lower] || date_stamp_re.MatchString(field) {
+		// An eight-digit release date stamp is followed by the director or
+		// release-group credit ("..._19520524_JonesLT"), not title content.
+		if date_stamp_re.MatchString(field) {
+			break
+		}
+		if is_release_tag(field) || localized_tag_words[lower] {
 			continue
 		}
 		kept = append(kept, field)
@@ -286,24 +309,33 @@ func title_lookup_variants(title string) []string {
 		out = append(out, s)
 	}
 	push(base)
+	// Compact CamelCase names and hyphen/ampersand separators hide the real
+	// title from exact-key lookups, so derive cleaned readings from both the
+	// original spelling and its CamelCase-split form.
+	for _, reading := range []string{base, split_camel_case(base)} {
+		append_reading_variants(reading, push)
+	}
+	return out
+}
+
+func append_reading_variants(reading string, push func(string)) {
 	// Hyphen and ampersand splitting: "LADY-A-TRAMP" becomes
 	// "LADY A TRAMP", "RoadRunner&WileECoyote" becomes
 	// "RoadRunner and WileECoyote".
-	split := strings.ReplaceAll(strings.ReplaceAll(base, "&", " and "), "-", " ")
-	if split != base {
-		push(split)
-	}
+	split := strings.ReplaceAll(strings.ReplaceAll(reading, "&", " and "), "-", " ")
+	push(split)
 	// The cleaned form of the split drops release tags, locale tokens,
-	// date stamps, and trailing junk.
+	// date stamps, and trailing credits.
 	cleaned := clean_title(split)
 	// Cut a trailing release year off, the way Parse_filename does, so
 	// "Zootropolis 2016 microbes" reads as "Zootropolis".
 	if year, loc := last_year(cleaned); year > 0 && len(loc) != 0 && loc[0] > 0 {
 		cleaned = strings.TrimSpace(cleaned[:loc[0]])
 	}
-	if cleaned != "" {
-		push(cleaned)
+	if cleaned == "" {
+		return
 	}
+	push(cleaned)
 	fields := strings.Fields(cleaned)
 	// A leading "<word> <number>" pair is a collection index
 	// ("Asterix 1 Asterix a Galové").
@@ -315,7 +347,49 @@ func title_lookup_variants(title string) []string {
 	if len(fields) > 1 && is_number_token(fields[len(fields)-1]) {
 		push(strings.Join(fields[:len(fields)-1], " "))
 	}
-	return out
+	// A leading series/collection prefix can end at a small episode number
+	// before the actual episode or short title.
+	for i := 1; i+1 < len(fields); i++ {
+		if is_collection_number(fields[i]) && is_alpha_token(fields[i+1]) {
+			push(strings.Join(fields[i+1:], " "))
+			break
+		}
+	}
+	// Character or studio prefixes are often prepended to shorts in file
+	// names but absent from their IMDb titles.
+	if rest := strip_character_prefix(cleaned); rest != "" {
+		push(rest)
+	}
+}
+
+// character_prefixes are well-known character or studio names prepended to
+// cartoon shorts in file names ("Bugs Bunny-Hare Breadth Hurry"), but not part
+// of the short's own title.
+var character_prefixes = []string{
+	"bugs bunny",
+	"warner bros",
+	"warner brothers",
+	"looney tunes",
+	"wile e coyote",
+}
+
+func strip_character_prefix(title string) string {
+	lower := strings.ToLower(title)
+	for _, prefix := range character_prefixes {
+		if !strings.HasPrefix(lower, prefix+" ") {
+			continue
+		}
+		rest := strings.TrimSpace(title[len(prefix):])
+		if len(strings.Fields(rest)) >= 2 {
+			return rest
+		}
+		return ""
+	}
+	return ""
+}
+
+func is_collection_number(field string) bool {
+	return len(field) <= 3 && is_number_token(field)
 }
 
 // is_numeric_title reports whether the title is nothing but digits and

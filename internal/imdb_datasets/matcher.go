@@ -53,6 +53,7 @@ func candidates_from_results(results []Result) []matcher.Offline_candidate {
 			Media_type:    r.Media_type,
 			Genres:        r.Genres,
 			Matched_title: r.Matched_title,
+			Fuzzy:         r.Fuzzy,
 		})
 	}
 	return out

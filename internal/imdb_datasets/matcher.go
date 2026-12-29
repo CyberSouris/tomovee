@@ -37,6 +37,12 @@ func (s *Matcher_source) Search_akas(ctx context.Context, query string, _ int, m
 	return candidates_from_results(s.index.Search_akas(ctx, query, media_type)), nil
 }
 
+// Index returns the underlying index, so debug tooling can run searches
+// that go beyond the exact lookups the matcher uses.
+func (s *Matcher_source) Index() *Index {
+	return s.index
+}
+
 func candidates_from_results(results []Result) []matcher.Offline_candidate {
 	out := make([]matcher.Offline_candidate, 0, len(results))
 	for _, r := range results {

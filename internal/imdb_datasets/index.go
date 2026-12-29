@@ -3,6 +3,7 @@ package imdb_datasets
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"strings"
 	"unicode"
 
@@ -419,15 +420,130 @@ func (idx *Index) Search(query string, _ int, want scanner.Media_type) []Result 
 	return titles
 }
 
+// Search_contains returns matches for a query whose matched spelling
+// contains every token of the normalized query. It is a debug aid: a
+// query like "Asterix" matches "Asterix in Britain" as well as a title
+// whose normalized key is exactly "asterix".
+func (idx *Index) Search_contains(ctx context.Context, query string) []Result {
+	key := Normalize_title(query)
+	if key == "" || idx.db == nil {
+		return nil
+	}
+	tokens := strings.Fields(key)
+	if len(tokens) == 0 {
+		return nil
+	}
+	var out []Result
+	seen := make(map[string]bool, 16)
+	add := func(results []Result) {
+		for _, result := range results {
+			matchKey := result_key(result)
+			if seen[matchKey] {
+				continue
+			}
+			seen[matchKey] = true
+			out = append(out, result)
+		}
+	}
+	// Titles matched through their primary or original title.
+	for _, clause := range []struct {
+		column  string
+		matched string
+	}{
+		{"pri_key", "t.primary_title"},
+		{"orig_key", "t.original_title"},
+	} {
+		query, args := contains_lookup_query(clause.column, clause.matched, tokens)
+		rows, err := idx.db.QueryContext(ctx, query, args...)
+		if err != nil {
+			continue
+		}
+		add(scan_all_rows(rows))
+	}
+	// Titles matched through an alternative title (aka).
+	query, args := aka_contains_lookup_query(tokens)
+	rows, err := idx.db.QueryContext(ctx, query, args...)
+	if err != nil {
+		return out
+	}
+	add(scan_all_rows(rows))
+	return out
+}
+
+// contains_lookup_query builds a query selecting title rows whose key in
+// column contains every token in tokens, with the given SQL expression as
+// matched_title.
+func contains_lookup_query(column, matched string, tokens []string) (string, []any) {
+	clauses := make([]string, len(tokens))
+	args := make([]any, len(tokens))
+	for i, token := range tokens {
+		clauses[i] = fmt.Sprintf("%s LIKE ?", column)
+		args[i] = "%" + token + "%"
+	}
+	return fmt.Sprintf(`
+SELECT t.id, t.title_type, t.primary_title, t.original_title,
+       t.start_year, t.end_year, t.runtime_minutes, t.genres,
+       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+       %s AS matched_title
+FROM title t
+LEFT JOIN title_rating r ON r.id = t.id
+WHERE %s
+ORDER BY t.id`, matched, strings.Join(clauses, " AND ")), args
+}
+
+// aka_contains_lookup_query builds a query selecting title rows joined to
+// an alternative title (aka) that contains every token in tokens.
+func aka_contains_lookup_query(tokens []string) (string, []any) {
+	clauses := make([]string, len(tokens))
+	args := make([]any, len(tokens))
+	for i, token := range tokens {
+		clauses[i] = "a.key LIKE ?"
+		args[i] = "%" + token + "%"
+	}
+	return fmt.Sprintf(`
+SELECT t.id, t.title_type, t.primary_title, t.original_title,
+       t.start_year, t.end_year, t.runtime_minutes, t.genres,
+       COALESCE(r.average_rating, 0), COALESCE(r.num_votes, 0),
+       a.title AS matched_title
+FROM title t
+JOIN title_aka a ON a.title_id = t.id
+LEFT JOIN title_rating r ON r.id = t.id
+WHERE %s
+ORDER BY t.id`, strings.Join(clauses, " AND ")), args
+}
+
 // result_key identifies one way a title matched, folding the matched spelling
 // so two akas that differ only in case or diacritics do not become duplicates.
 func result_key(r Result) string {
 	return r.Id + "\x00" + Normalize_title(r.Matched_title)
 }
 
-// scan_results converts rows from either exact lookup into Results, filtering
-// by media type and de-duplicating by title id and matched title.
+// scan_results converts rows from either exact lookup into Results,
+// filtering by media type and de-duplicating by title id and matched title.
 func scan_results(rows *sql.Rows, want scanner.Media_type) []Result {
+	out := scan_all_rows(rows)
+	if len(out) == 0 {
+		return nil
+	}
+	if want != scanner.Movie && want != scanner.Series {
+		return out
+	}
+	filtered := make([]Result, 0, len(out))
+	for _, result := range out {
+		if result.Media_type == want {
+			filtered = append(filtered, result)
+		}
+	}
+	if len(filtered) == 0 {
+		return nil
+	}
+	return filtered
+}
+
+// scan_all_rows converts rows from an exact lookup into Results,
+// de-duplicating by title id and matched title, without media type
+// filtering.
+func scan_all_rows(rows *sql.Rows) []Result {
 	defer rows.Close()
 	seen := make(map[string]bool)
 	var out []Result
@@ -438,10 +554,6 @@ func scan_results(rows *sql.Rows, want scanner.Media_type) []Result {
 		}
 		media_type, ok := media_type_of(title.Title_type)
 		if !ok {
-			continue
-		}
-		if (want == scanner.Movie && media_type != scanner.Movie) ||
-			(want == scanner.Series && media_type != scanner.Series) {
 			continue
 		}
 		key := title.Id + "\x00" + Normalize_title(title.Matched_title)

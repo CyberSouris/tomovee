@@ -275,6 +275,18 @@ func (m *Matcher) Set_offline(src Offline_source) {
 	m.offline.Store(&offline_ref{src: src})
 }
 
+// Offline_source returns the currently attached offline dataset source, or
+// nil when none is attached. Other components (for example the web debug API
+// for searching the local IMDb dataset) use it to run the same lookups the
+// matching pipeline runs, without going through the matcher.
+func (m *Matcher) Offline_source() Offline_source {
+	ref := m.offline.Load()
+	if ref == nil {
+		return nil
+	}
+	return ref.src
+}
+
 // Has_sources reports whether at least one metadata source is configured, so
 // callers can refuse to start a background job that could never match anything.
 func (m *Matcher) Has_sources() bool {

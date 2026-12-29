@@ -380,6 +380,22 @@ func Test_media_type_for_feature(t *testing.T) {
 	}
 }
 
+func Test_Offline_source_accessor(t *testing.T) {
+	m := New(Options{})
+	if got := m.Offline_source(); got != nil {
+		t.Fatalf("Offline_source() = %v, want nil before Set_offline", got)
+	}
+	offline := &fake_offline{}
+	m.Set_offline(offline)
+	if got := m.Offline_source(); got != offline {
+		t.Fatalf("Offline_source() = %v, want the attached source", got)
+	}
+	m.Set_offline(nil)
+	if got := m.Offline_source(); got != nil {
+		t.Fatalf("Offline_source() = %v, want nil after Set_offline(nil)", got)
+	}
+}
+
 func Test_genre_names(t *testing.T) {
 	genres := []tmdb.Genre{{Id: 28, Name: "Action"}, {Id: 0, Name: ""}, {Id: 18, Name: "Drama"}}
 	got := genre_names(genres)

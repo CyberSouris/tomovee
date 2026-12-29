@@ -169,10 +169,10 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 		for _, idx := range idxs {
 			base := strings.TrimSuffix(w.files[idx].Name, filepath.Ext(w.files[idx].Name))
 			start, num, ok := standalone_episode_number(base)
-			if !ok || w.files[idx].Episode != nil {
-				if w.files[idx].Episode != nil {
-					continue
-				}
+			if w.files[idx].Episode != nil {
+				continue
+			}
+			if !ok {
 				// Bare numeric names like "01.avi" carry no show-name prefix, so
 				// the normal standalone-number rule skips them. Keep them as
 				// candidates; promotion below only accepts them inside a named
@@ -181,7 +181,7 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 				if !bare {
 					continue
 				}
-				start, num, ok = 0, n, true
+				start, num = 0, n
 			}
 			prefix := base[:start]
 			if _, seen := groups[prefix]; !seen {

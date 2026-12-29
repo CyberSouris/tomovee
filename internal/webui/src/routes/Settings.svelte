@@ -26,6 +26,7 @@
 
   function normalize(data) {
     data.libraries = data.libraries || [];
+    data.debug_imdb_search = data.debug_imdb_search || false;
     data.tmdb_key = data.tmdb_key || '';
     data.opensubtitles_api_key = data.opensubtitles_api_key || '';
     data.opensubtitles_username = data.opensubtitles_username || '';
@@ -142,6 +143,7 @@
       settings = normalize(
         await api_send('/api/v1/settings', 'PUT', {
           watch_enabled: settings.watch_enabled,
+          debug_imdb_search: settings.debug_imdb_search,
           tmdb_key: settings.tmdb_key,
           opensubtitles_api_key: settings.opensubtitles_api_key,
           opensubtitles_username: settings.opensubtitles_username,
@@ -159,6 +161,24 @@
     } finally {
       saving = false;
     }
+  }
+
+  let debug_query = $state('');
+  let debug_results = $state(null);
+
+  async function debug_search() {
+    if (!debug_query.trim()) return;
+    try {
+      const data = await api_get('/api/v1/debug/imdb/search?q=' + encodeURIComponent(debug_query.trim()));
+      debug_results = data.results || [];
+    } catch (err) {
+      debug_results = null;
+      error = err.message;
+    }
+  }
+
+  function enter_debug_search(event) {
+    if (event.key === 'Enter') debug_search();
   }
 
   async function reload_sources() {
@@ -279,6 +299,32 @@
         {settings.matching_ready ? 'ready' : 'not ready'}
       </span>
     </p>
+    <label class="toggle">
+      <input type="checkbox" bind:checked={settings.debug_imdb_search} />
+      Enable debug IMDb dataset search
+    </label>
+    {#if settings.debug_imdb_search}
+      <div class="debug-search">
+        <p class="muted">
+          Search the local IMDb dataset index (titles and alternative titles).
+        </p>
+        <div class="field">
+          <label for="debug-q">Query</label>
+          <input id="debug-q" type="text" bind:value={debug_query} onkeydown={enter_debug_search} />
+        </div>
+        <button class="secondary" onclick={debug_search} disabled={!debug_query.trim()}>Search</button>
+        {#if debug_results}
+          <ul>
+            {#each debug_results as hit}
+              <li>
+                {hit.title} ({hit.media_type}{hit.year ? `, ${hit.year}` : ''})
+                {#if hit.matched_title && hit.matched_title !== hit.title} — aka: {hit.matched_title}{/if}
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
     <ul class="help">
       <li>
         Save stores the sources; Reload applies them to the running server

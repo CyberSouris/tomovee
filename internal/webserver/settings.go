@@ -32,6 +32,8 @@ type settings_response struct {
 	Poster_cache_dir   string `json:"poster_cache_dir"`
 	Imdb_datasets_path string `json:"imdb_datasets_path,omitempty"`
 	Watch_enabled      bool   `json:"watch_enabled"`
+	// Debug_imdb_search enables the debug IMDb dataset search API.
+	Debug_imdb_search bool `json:"debug_imdb_search"`
 	// Tmdb_key and the OpenSubtitles fields are the effective values (config
 	// file merged with any persisted override) so the Settings form can prefill
 	// and edit them.
@@ -58,6 +60,7 @@ type datasets_status_json struct {
 
 type settings_update struct {
 	Watch_enabled          *bool   `json:"watch_enabled"`
+	Debug_imdb_search      *bool   `json:"debug_imdb_search"`
 	Tmdb_key               *string `json:"tmdb_key"`
 	Opensubtitles_api_key  *string `json:"opensubtitles_api_key"`
 	Opensubtitles_username *string `json:"opensubtitles_username"`
@@ -161,6 +164,16 @@ func (s *Server) handle_settings_put(w http.ResponseWriter, r *http.Request) {
 		}
 		if err := s.store.Config_set(r.Context(), "watch_enabled", value); err != nil {
 			s.internal_error(w, err, "persist watch_enabled")
+			return
+		}
+	}
+	if update.Debug_imdb_search != nil {
+		value := "false"
+		if *update.Debug_imdb_search {
+			value = "true"
+		}
+		if err := s.store.Config_set(r.Context(), debug_imdb_setting, value); err != nil {
+			s.internal_error(w, err, "persist debug_imdb_search")
 			return
 		}
 	}
@@ -343,6 +356,11 @@ func (s *Server) settings(r *http.Request) (settings_response, error) {
 		return response, err
 	} else if ok {
 		response.Watch_enabled = value == "true"
+	}
+	if value, ok, err := s.store.Config_get(r.Context(), debug_imdb_setting); err != nil {
+		return response, err
+	} else if ok {
+		response.Debug_imdb_search = value == "true"
 	}
 	libraries, err := s.store.List_libraries(r.Context())
 	if err != nil {

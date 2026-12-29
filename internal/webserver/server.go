@@ -142,6 +142,7 @@ func (s *Server) routes() {
 	s.mux.HandleFunc("POST /api/v1/match/cancel", s.handle_match_cancel)
 	s.mux.HandleFunc("POST /api/v1/datasets/cancel", s.handle_datasets_cancel)
 	s.mux.HandleFunc("GET /api/v1/search", s.handle_search)
+	s.mux.HandleFunc("GET /api/v1/debug/imdb/search", s.handle_debug_imdb_search)
 	s.mux.HandleFunc("GET /api/v1/library-search", s.handle_library_search)
 	s.mux.HandleFunc("POST /api/v1/scan", s.handle_scan_start)
 	s.mux.HandleFunc("GET /api/v1/scan/status", s.handle_scan_status)

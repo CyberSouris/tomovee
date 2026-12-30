@@ -3,6 +3,7 @@ package webserver
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -755,6 +756,24 @@ func Test_per_library_jobs_reach_the_feed(t *testing.T) {
 		case <-match_deadline:
 			t.Fatal("per-library match progress never reached the match feed")
 		}
+	}
+}
+
+// The scan status API must expose the resulting catalog entry count so clients
+// can see how many entries matching will process.
+func Test_job_response_from_exposes_scan_entries(t *testing.T) {
+	done := &job[scan.Progress, scan.Result]{
+		Id:         "1",
+		Started_at: time.Now(),
+		Progress:   scan.Progress{Phase: "done", Entries: 34},
+		Result:     &scan.Result{Found: 602, Entries: 34},
+	}
+	body, err := json.Marshal(job_response_from(done))
+	if err != nil {
+		t.Fatalf("marshal job response: %v", err)
+	}
+	if strings.Count(string(body), `"entries":34`) != 2 {
+		t.Errorf("response = %s, want entries in both progress and result", body)
 	}
 }
 

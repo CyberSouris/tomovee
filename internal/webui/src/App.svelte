@@ -49,6 +49,7 @@
               add_notice({ kind: 'error', page: '/scan', text: 'Scan failed: ' + next.scan.error });
             } else {
               const parts = [];
+              if (r.entries) parts.push(`${r.entries} entries`);
               if (r.new) parts.push(`${r.new} new`);
               if (r.skipped) parts.push(`${r.skipped} skipped`);
               if (r.errors && r.errors.length) parts.push(`${r.errors.length} errors`);

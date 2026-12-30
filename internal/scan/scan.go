@@ -43,7 +43,8 @@ type Options struct {
 }
 
 // Progress is a point-in-time report of scanning activity. Match counts are
-// deliberately absent: matching now runs as a separate background job.
+// deliberately absent: matching now runs as a separate background job. Entries
+// is the catalog entry count, reported once the scan is done.
 type Progress struct {
 	Phase         string
 	Path          string
@@ -52,15 +53,19 @@ type Progress struct {
 	New_files     int
 	Skipped       int
 	Errors        int
+	Entries       int
 }
 
-// Result summarizes a completed scan.
+// Result summarizes a completed scan. Entries is how many catalog entries the
+// scanned libraries ended up with — the number the matcher will process — so a
+// scan of hundreds of files does not look like as many matching jobs.
 type Result struct {
 	Found   int
 	Scanned int
 	New     int
 	Skipped int
 	Missing int
+	Entries int
 	Errors  []string
 }
 
@@ -215,6 +220,12 @@ func (s *Scanner) scan_locked(ctx context.Context, names []string, progress func
 	if err := s.mark_missing(ctx, roots, lib_by_id, seen, result); err != nil {
 		result.Errors = append(result.Errors, "mark missing: "+err.Error())
 	}
+	count, err := s.store.Count_catalog_entries(ctx, database.Catalog_filter{Libraries: names})
+	if err != nil {
+		result.Errors = append(result.Errors, "count entries: "+err.Error())
+	} else {
+		result.Entries = count
+	}
 	if progress != nil {
 		progress(Progress{
 			Phase:       "done",
@@ -222,6 +233,7 @@ func (s *Scanner) scan_locked(ctx context.Context, names []string, progress func
 			New_files:   result.New,
 			Skipped:     result.Skipped,
 			Errors:      len(result.Errors),
+			Entries:     result.Entries,
 		})
 	}
 	return result, nil

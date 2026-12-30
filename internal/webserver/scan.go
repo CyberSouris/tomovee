@@ -481,6 +481,7 @@ type progress_item struct {
 	New_files     int    `json:"new_files"`
 	Skipped       int    `json:"skipped"`
 	Errors        int    `json:"errors"`
+	Entries       int    `json:"entries,omitempty"`
 }
 
 type result_item struct {
@@ -489,6 +490,7 @@ type result_item struct {
 	New     int      `json:"new"`
 	Skipped int      `json:"skipped"`
 	Missing int      `json:"missing"`
+	Entries int      `json:"entries"`
 	Errors  []string `json:"errors,omitempty"`
 }
 
@@ -568,7 +570,7 @@ func job_response_from(job *job[scan.Progress, scan.Result]) *job_response {
 			Phase: job.Progress.Phase, Path: job.Progress.Path,
 			Files_found: job.Progress.Files_found, Files_scanned: job.Progress.Files_scanned,
 			New_files: job.Progress.New_files, Skipped: job.Progress.Skipped,
-			Errors: job.Progress.Errors,
+			Errors: job.Progress.Errors, Entries: job.Progress.Entries,
 		},
 	}
 	if !job.Finished_at.IsZero() {
@@ -577,7 +579,8 @@ func job_response_from(job *job[scan.Progress, scan.Result]) *job_response {
 	if job.Result != nil {
 		response.Result = &result_item{
 			Found: job.Result.Found, Scanned: job.Result.Scanned, New: job.Result.New,
-			Skipped: job.Result.Skipped, Missing: job.Result.Missing, Errors: job.Result.Errors,
+			Skipped: job.Result.Skipped, Missing: job.Result.Missing,
+			Entries: job.Result.Entries, Errors: job.Result.Errors,
 		}
 	}
 	return response

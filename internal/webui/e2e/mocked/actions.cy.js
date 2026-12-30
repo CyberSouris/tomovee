@@ -109,7 +109,7 @@ describe('actions page result panels', () => {
             skipped: 0,
             errors: 0,
           },
-          result: { found: 3, new: 1, skipped: 0, missing: 0, errors: [] },
+          result: { found: 3, new: 1, skipped: 0, missing: 0, entries: 2, errors: [] },
         },
       },
     }).as('scanStatus');

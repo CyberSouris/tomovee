@@ -978,8 +978,8 @@ func Test_run_reports_done_progress_with_totals(t *testing.T) {
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
-	if result == nil || result.Found != 2 || result.New != 2 {
-		t.Fatalf("result = %+v, want 2 found and 2 new", result)
+	if result == nil || result.Found != 2 || result.New != 2 || result.Entries != 1 {
+		t.Fatalf("result = %+v, want 2 found, 2 new and 1 catalog entry", result)
 	}
 	if len(events) == 0 {
 		t.Fatal("expected progress events")
@@ -988,8 +988,37 @@ func Test_run_reports_done_progress_with_totals(t *testing.T) {
 	if done.Phase != "done" {
 		t.Fatalf("last phase = %q, want done", done.Phase)
 	}
-	if done.Files_found != result.Found || done.New_files != result.New || done.Skipped != result.Skipped || done.Errors != len(result.Errors) {
+	if done.Files_found != result.Found || done.New_files != result.New || done.Skipped != result.Skipped || done.Errors != len(result.Errors) || done.Entries != result.Entries {
 		t.Errorf("done event = %+v, want the totals of result %+v", done, result)
+	}
+}
+
+// A library-scoped scan reports the entries of the scanned libraries, matching
+// the number of entries a library-scoped match job will process.
+func Test_run_reports_entries_for_scanned_libraries(t *testing.T) {
+	ctx := context.Background()
+	first := t.TempDir()
+	second := t.TempDir()
+	write_file(t, first, "Synthetic.Alpha.2001.mkv", 1000)
+	write_file(t, second, "Synthetic.Beta.2002.mkv", 1000)
+	write_file(t, second, "Synthetic.Gamma.2003.mkv", 1000)
+
+	store := new_test_store(t)
+	must_no_err(t, store.Ensure_library(ctx, "First", first, false), "register first library")
+	must_no_err(t, store.Ensure_library(ctx, "Second", second, false), "register second library")
+	s := New(store, Options{})
+	s.probe = fake_probe
+	s.hash = no_hash
+
+	all, err := s.Run(ctx)
+	must_no_err(t, err, "scan all")
+	if all.Entries != 3 {
+		t.Errorf("all libraries entries = %d, want 3", all.Entries)
+	}
+	one, err := s.Run_libraries(ctx, []string{"First"}, nil)
+	must_no_err(t, err, "scan first library")
+	if one.Found != 1 || one.Entries != 1 {
+		t.Errorf("first library result = %+v, want 1 found and 1 entry", one)
 	}
 }
 

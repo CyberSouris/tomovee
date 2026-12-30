@@ -226,6 +226,7 @@
     ['new_files', 'New'],
     ['skipped', 'Skipped'],
     ['errors', 'Errors'],
+    ['entries', 'Entries'],
   ];
 
   const match_counters = [
@@ -300,8 +301,8 @@
   {#if scan_result}
     <h2>Scan result</h2>
     <p>
-      {scan_result.found} found, {scan_result.new} new, {scan_result.skipped} skipped,
-      {scan_result.missing} missing.
+      {scan_result.entries ?? 0} entries from {scan_result.found} found files
+      ({scan_result.new} new, {scan_result.skipped} skipped, {scan_result.missing} missing).
     </p>
     {#if scan_result.errors && scan_result.errors.length}
       <ul class="errors">

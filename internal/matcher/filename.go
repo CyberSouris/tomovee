@@ -44,6 +44,10 @@ var (
 	// date_stamp_search_re locates an eight-digit release date stamp anywhere
 	// in a raw name so its year can be recovered and trailing credits dropped.
 	date_stamp_search_re = regexp.MustCompile(`(?:^|[^0-9])(19\d{2}|20\d{2})\d{4}(?:[^0-9]|$)`)
+	// localized_movie_phrase_re finds a "ve filmu" / "v filmu" phrase that
+	// separates a localized label from the original title in a file name
+	// ("Super Mario Bros ve filmu The Super Mario Bros Movie").
+	localized_movie_phrase_re = regexp.MustCompile(`(?i)\b(?:ve|v) filmu\b`)
 )
 
 // release_tags are scene/quality tokens that carry no title information and
@@ -359,6 +363,16 @@ func append_reading_variants(reading string, push func(string)) {
 	// names but absent from their IMDb titles.
 	if rest := strip_character_prefix(cleaned); rest != "" {
 		push(rest)
+	}
+	// A localized "ve filmu" phrase can join a franchise label to the actual
+	// movie title; either side may be the IMDb key.
+	if parts := localized_movie_phrase_re.Split(cleaned, 2); len(parts) == 2 {
+		for _, part := range parts {
+			fields := strings.Fields(clean_title(part))
+			if len(fields) >= 2 {
+				push(strings.Join(fields, " "))
+			}
+		}
 	}
 }
 

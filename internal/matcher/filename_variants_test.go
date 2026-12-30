@@ -29,6 +29,18 @@ func Test_title_lookup_variants_drops_release_decoration(t *testing.T) {
 	}
 }
 
+func Test_title_lookup_variants_splits_localized_movie_phrase(t *testing.T) {
+	got := title_lookup_variants("Synthetic Hero ve filmu The Synthetic Hero Movie")
+	for _, want := range []string{"Synthetic Hero", "The Synthetic Hero Movie"} {
+		if !contains_str(got, want) {
+			t.Errorf("title_lookup_variants = %v, want it to contain %q", got, want)
+		}
+	}
+	if got[0] != "Synthetic Hero ve filmu The Synthetic Hero Movie" {
+		t.Errorf("first variant = %q, want the original title first", got[0])
+	}
+}
+
 func Test_title_lookup_variants_keeps_original_first(t *testing.T) {
 	got := title_lookup_variants("Spider-Man")
 	if len(got) == 0 || got[0] != "Spider-Man" {

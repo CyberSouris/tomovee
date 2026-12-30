@@ -127,6 +127,8 @@ type Offline_candidate struct {
 	Media_type    scanner.Media_type
 	Genres        []string
 	Matched_title string
+	Votes         int
+	Rating        float64
 	// Fuzzy marks a candidate found by approximate lookup rather than an exact
 	// title key, so automatic acceptance can require more confidence.
 	Fuzzy bool
@@ -166,6 +168,7 @@ type Candidate struct {
 	Title       string
 	Year        int
 	Score       float64
+	Votes       int
 	Overview    string
 	Poster_path string
 	Genres      []string
@@ -645,6 +648,7 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 			Title:   c.Title,
 			Year:    c.Year,
 			Score:   score,
+			Votes:   c.Votes,
 			Genres:  c.Genres,
 		}
 		scored = append(scored, candidate)
@@ -654,11 +658,16 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 			confident = append(confident, candidate)
 		}
 	}
-	sort.SliceStable(scored, func(i, j int) bool { return scored[i].Score > scored[j].Score })
-	sort.SliceStable(confident, func(i, j int) bool { return confident[i].Score > confident[j].Score })
+	sort.SliceStable(scored, func(i, j int) bool { return better_candidate(scored[i], scored[j]) })
+	sort.SliceStable(confident, func(i, j int) bool { return better_candidate(confident[i], confident[j]) })
 	scored = dedupe_candidates(scored)
 	confident = dedupe_candidates(confident)
-	result.Candidates = top_candidates(merge_candidates(result.Candidates, scored), max_candidates)
+	// Later hints often hold the real title while earlier, noisier readings only
+	// produced weak prefix hits, so keep the strongest candidates across every
+	// hint instead of letting the first hint's shortlist crowd them out.
+	merged := merge_candidates(result.Candidates, scored)
+	sort.SliceStable(merged, func(i, j int) bool { return better_candidate(merged[i], merged[j]) })
+	result.Candidates = top_candidates(dedupe_candidates(merged), max_candidates)
 	if result.Matched || len(confident) == 0 {
 		return
 	}
@@ -669,10 +678,14 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 			"title", hint.Title, "best_score", best.Score, "min_confidence", m.min_confidence)
 		return
 	}
-	if len(confident) > 1 && confident[1].Score >= best.Score {
+	// An exact-title tie between two different IMDb ids (a classic and its
+	// remake, both using the same localized title) is resolved by vote count
+	// when the file name gives no year. Equally voted ties stay for manual
+	// review instead of guessing.
+	if len(confident) > 1 && confident[1].Score >= best.Score && confident[1].Votes >= best.Votes {
 		m.logger.Debug("match: offline ambiguous", "title", hint.Title,
 			"best_score", best.Score, "tie_score", confident[1].Score)
-		return // ambiguous (e.g. identical title/year remakes): manual review
+		return
 	}
 	m.logger.Debug("match: offline accepted", "title", best.Title, "year", best.Year,
 		"score", best.Score, "imdb_id", best.Imdb_id)
@@ -683,6 +696,16 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 	result.Title = best.Title
 	result.Year = best.Year
 	result.Genres = best.Genres
+}
+
+// better_candidate orders candidates by score and, for equal scores, by IMDb
+// vote count so a well-known original wins over an obscure remake when a
+// localized title matches both exactly.
+func better_candidate(a, b Candidate) bool {
+	if a.Score != b.Score {
+		return a.Score > b.Score
+	}
+	return a.Votes > b.Votes
 }
 
 // merge_candidates appends extra candidates to existing, dropping duplicates

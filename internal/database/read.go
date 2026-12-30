@@ -329,13 +329,20 @@ func add_statuses_clause(w *where_builder, filter Catalog_filter) {
 	}
 }
 
+// entry_files_clause returns a predicate matching media files owned by the
+// catalog entry ce.id, either directly or through one of its episodes. Series
+// whose every file belongs to an episode have no direct catalog_entry_id, so
+// every per-file filter has to consider both kinds of ownership.
+func entry_files_clause(alias string) string {
+	return "(" + alias + ".catalog_entry_id = ce.id OR " + alias +
+		".episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = ce.id))"
+}
+
 // matched_exists_clause reports whether an entry owns at least one matched file,
 // either directly or through one of its episodes.
 func matched_exists_clause() string {
 	return `EXISTS (SELECT 1 FROM media_file mf
-		WHERE mf.status = 1
-		  AND (mf.catalog_entry_id = ce.id
-		       OR mf.episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = ce.id)))`
+		WHERE mf.status = 1 AND ` + entry_files_clause("mf") + `)`
 }
 
 func add_search_clause(w *where_builder, filter Catalog_filter) {
@@ -399,7 +406,7 @@ func resolution_label_sql(prefix string) string {
 func add_resolution_clause(w *where_builder, filter Catalog_filter) {
 	if filter.Resolution != "" {
 		w.add(`EXISTS (
-			SELECT 1 FROM media_file v WHERE v.catalog_entry_id = ce.id AND `+
+			SELECT 1 FROM media_file v WHERE `+entry_files_clause("v")+` AND `+
 			resolution_label_sql("v.")+` = ?)`,
 			filter.Resolution)
 	}
@@ -409,7 +416,7 @@ func add_language_clause(w *where_builder, filter Catalog_filter) {
 	if filter.Language != "" {
 		w.add(`EXISTS (
 			SELECT 1 FROM media_file v JOIN audio_track a ON a.media_file_id = v.id
-			WHERE v.catalog_entry_id = ce.id AND a.language = ?)`,
+			WHERE `+entry_files_clause("v")+` AND a.language = ?)`,
 			filter.Language)
 	}
 }
@@ -418,7 +425,7 @@ func add_library_clauses(w *where_builder, filter Catalog_filter) {
 	if filter.Library != "" {
 		w.add(`EXISTS (
 			SELECT 1 FROM media_file v JOIN library lib ON lib.id = v.library_id
-			WHERE v.catalog_entry_id = ce.id AND lib.name = ?)`,
+			WHERE `+entry_files_clause("v")+` AND lib.name = ?)`,
 			filter.Library)
 	}
 	if len(filter.Libraries) == 0 {
@@ -428,7 +435,7 @@ func add_library_clauses(w *where_builder, filter Catalog_filter) {
 	placeholders = strings.TrimSuffix(placeholders, ",")
 	w.add(`EXISTS (
 		SELECT 1 FROM media_file v JOIN library lib ON lib.id = v.library_id
-		WHERE v.catalog_entry_id = ce.id AND lib.name IN (`+placeholders+`))`,
+		WHERE `+entry_files_clause("v")+` AND lib.name IN (`+placeholders+`))`,
 		string_args(filter.Libraries)...)
 }
 

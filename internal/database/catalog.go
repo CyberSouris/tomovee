@@ -275,6 +275,35 @@ func (s *Store) Delete_catalog_entry(ctx context.Context, id int64) error {
 	})
 }
 
+// Merge_catalog_entries folds source into target: every media file owned by
+// source (directly or through one of its episodes) is reassigned to target and
+// marked matched, any pending shortlist on target is dropped, and source along
+// with its episode and metadata rows is deleted. It deduplicates catalog
+// entries that resolve to the same external id, which the unique index on
+// catalog_entry.imdb_id forbids.
+func (s *Store) Merge_catalog_entries(ctx context.Context, source_id, target_id int64) error {
+	if source_id == target_id {
+		return nil
+	}
+	return s.with_tx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, `
+			UPDATE media_file SET catalog_entry_id = ?, episode_id = NULL,
+				status = ?, updated_at = datetime('now')
+			WHERE catalog_entry_id = ?
+			   OR episode_id IN (SELECT id FROM episode WHERE catalog_entry_id = ?)`,
+			target_id, File_status_matched, source_id, source_id); err != nil {
+			return fmt.Errorf("reassign files of catalog entry %d: %w", source_id, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM candidate WHERE catalog_entry_id = ?", target_id); err != nil {
+			return fmt.Errorf("clear candidates of catalog entry %d: %w", target_id, err)
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM catalog_entry WHERE id = ?", source_id); err != nil {
+			return fmt.Errorf("delete duplicate catalog entry %d: %w", source_id, err)
+		}
+		return nil
+	})
+}
+
 // Upsert_series_metadata writes the show-level record for a series entry.
 func (s *Store) Upsert_series_metadata(ctx context.Context, meta Series_metadata) error {
 	return s.exec_tx(ctx, `

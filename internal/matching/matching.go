@@ -50,6 +50,9 @@ type Matching struct {
 	matcher  *matcher.Matcher
 	datasets atomic.Pointer[imdb_datasets.Index]
 	logger   *slog.Logger
+	// mergeMu serializes match persistence so two parallel workers that find
+	// the same external id for different entries cannot race to deduplicate.
+	mergeMu sync.Mutex
 }
 
 // New builds a Matching service. datasets may be nil when no offline dataset
@@ -278,11 +281,43 @@ func (m *Matching) reset_for_force(ctx context.Context, entry database.Catalog_e
 	return m.store.Reset_entry_match(ctx, entry.Id, title, year)
 }
 
-// apply_match persists an accepted match onto the entry and its files, clears
-// any pending shortlist, and enriches series metadata and episode titles. It is
-// shared by the bulk matching passes and the single-entry retry so both paths
-// cannot drift apart.
+// merge_duplicate_entry folds two catalog entries that resolve to the same
+// external id into one, since the unique index on catalog_entry.imdb_id (and
+// tmdb_id) forbids storing the id twice. The lower-id entry survives; every
+// file of the higher-id entry moves to it. It reports whether entry itself was
+// folded into another row, in which case the caller must skip updating it.
+func (m *Matching) merge_duplicate_entry(ctx context.Context, entry database.Catalog_entry, match *matcher.Result) (bool, error) {
+	other, err := m.store.Find_entry_by_external_id(ctx, match.Imdb_id, int64(match.Tmdb_id), entry.Id)
+	if err != nil || other == 0 {
+		return false, err
+	}
+	existing, err := m.store.Get_catalog_entry(ctx, other)
+	if err != nil {
+		return false, err
+	}
+	if existing == nil || existing.Media_type != entry.Media_type {
+		return false, nil
+	}
+	if entry.Id > other {
+		m.logger.Info("matching: merging duplicate catalog entry",
+			"source", entry.Id, "target", other, "imdb_id", match.Imdb_id, "tmdb_id", match.Tmdb_id)
+		return true, m.store.Merge_catalog_entries(ctx, entry.Id, other)
+	}
+	m.logger.Info("matching: merging duplicate catalog entry",
+		"source", other, "target", entry.Id, "imdb_id", match.Imdb_id, "tmdb_id", match.Tmdb_id)
+	return false, m.store.Merge_catalog_entries(ctx, other, entry.Id)
+}
+
 func (m *Matching) apply_match(ctx context.Context, entry database.Catalog_entry, match *matcher.Result) error {
+	m.mergeMu.Lock()
+	defer m.mergeMu.Unlock()
+	folded, err := m.merge_duplicate_entry(ctx, entry, match)
+	if err != nil {
+		return err
+	}
+	if folded {
+		return nil
+	}
 	updated := scan.Catalog_entry_from_match(match)
 	updated.Id = entry.Id
 	if err := m.store.Update_catalog_entry(ctx, entry.Id, updated); err != nil {

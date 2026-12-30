@@ -382,3 +382,55 @@ func Test_discover_bare_numbers_at_root_and_year_names_stay_movies(t *testing.T)
 		assert_movie_file(t, files, name)
 	}
 }
+
+func Test_discover_leading_numbered_titled_files_in_show_folder(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Synthetic Numbered Show")
+	names := []string{
+		"1. Alpha Tale.avi",
+		"2. Beta Tale.avi",
+		"3 Gamma Tale.avi",
+		"4. Delta Tale.avi",
+	}
+	for _, name := range names {
+		write_file(t, filepath.Join(show, name), 2048)
+	}
+	write_file(t, filepath.Join(root, "Solo Folder", "7. Lone Tale.avi"), 2048)
+
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for i, name := range names {
+		assert_series_episode(t, files, name, 1, i+1)
+		f := find_file_by_name(files, name)
+		if f.Series_root != show {
+			t.Errorf("Series_root = %q, want %q", f.Series_root, show)
+		}
+	}
+	assert_movie_file(t, files, "7. Lone Tale.avi")
+}
+
+func Test_discover_leading_numbered_titled_files_need_context_and_sequence(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Synthetic Year Show")
+	for _, name := range []string{"1. Synthetic Tale (2001).mkv", "2. Synthetic Tale (2002).mkv"} {
+		write_file(t, filepath.Join(show, name), 2048)
+	}
+	for _, name := range []string{"1. Root Tale.avi", "2. Root Tale.avi", "3. Root Tale.avi"} {
+		write_file(t, filepath.Join(root, name), 2048)
+	}
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for _, name := range []string{
+		"1. Synthetic Tale (2001).mkv",
+		"2. Synthetic Tale (2002).mkv",
+		"1. Root Tale.avi",
+		"2. Root Tale.avi",
+		"3. Root Tale.avi",
+	} {
+		assert_movie_file(t, files, name)
+	}
+}

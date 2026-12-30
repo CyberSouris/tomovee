@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Discover_options configures a discovery walk.
@@ -179,9 +180,18 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 				// folder when they form a numbered sequence.
 				n, bare := bare_episode_number(base)
 				if !bare {
-					continue
+					// "3.Episode title.avi" / "23 Episode title.avi": a leading
+					// number followed by the episode title, common in numbered
+					// collections. The empty prefix makes it a bare-prefix candidate,
+					// so it needs a named folder and a real numbered sequence.
+					n, titled := leading_titled_episode_number(base)
+					if !titled {
+						continue
+					}
+					start, num = 0, n
+				} else {
+					start, num = 0, n
 				}
-				start, num = 0, n
 			}
 			prefix := base[:start]
 			if _, seen := groups[prefix]; !seen {
@@ -296,6 +306,52 @@ func distinct_sorted(nums []int) []int {
 // number carries no real show-name content (e.g. "01.avi" -> "", " 01.avi" -> " ").
 func is_bare_number_prefix(prefix string) bool {
 	return strings.Trim(prefix, " \t\n\r-_.[](){}") == ""
+}
+
+// leading_titled_episode_number recognises a file whose name starts with an
+// episode number followed by the episode title ("3.Pani tvorstva",
+// "23 Jak Sebestovi prijeli na vikend"). The number is 1-3 digits at the very
+// start, followed by a separator and text that contains a letter. Names that
+// carry a release year are left alone, so movie titles like "12 Angry Men
+// (1957)" or "9 (2009)" are not mistaken for episodes. Like bare numeric names,
+// these are only promoted when a named folder provides the series context and
+// the files form a numbered sequence.
+func leading_titled_episode_number(base string) (int, bool) {
+	i := 0
+	for i < len(base) && is_ascii_digit(base[i]) {
+		i++
+	}
+	if i == 0 || i > 3 {
+		return 0, false
+	}
+	if i >= len(base) || is_ascii_alnum(base[i]) {
+		return 0, false
+	}
+	j := i
+	for j < len(base) && !is_ascii_alnum(base[j]) {
+		j++
+	}
+	if j >= len(base) {
+		return 0, false
+	}
+	has_letter := false
+	for _, r := range base[j:] {
+		if unicode.IsLetter(r) {
+			has_letter = true
+			break
+		}
+	}
+	if !has_letter {
+		return 0, false
+	}
+	if year_in_name_re.MatchString(base) {
+		return 0, false
+	}
+	n, err := strconv.Atoi(base[:i])
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // bare_episode_number parses a file name that consists solely of a 1-3 digit

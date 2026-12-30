@@ -235,8 +235,11 @@ func assert_accentless_aka_scores_exactly(t *testing.T, source matcher.Offline_s
 	result := matcher.New(matcher.Options{Offline: source}).Match(context.Background(), matcher.Input{
 		Path: "/s/Gabinin kouzelny domek (2021).mkv", File_name: "Gabinin kouzelny domek (2021).mkv", Kind: scanner.Series,
 	})
-	if !result.Matched || result.Confidence != 1 || result.Title != "Gabby's Dollhouse" {
-		t.Errorf("accentless aka match = %+v, want exact match on Gabby's Dollhouse", result)
+	if !result.Matched || result.Confidence != 1 || result.Title != "Gabinin kouzelný domek" {
+		t.Errorf("accentless aka match = %+v, want exact match titled after the aka", result)
+	}
+	if result.Original_title != "Gabby's Dollhouse" {
+		t.Errorf("original_title = %q, want the primary title Gabby's Dollhouse", result.Original_title)
 	}
 }
 

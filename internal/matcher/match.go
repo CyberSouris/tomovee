@@ -162,16 +162,17 @@ type Input struct {
 
 // Candidate is one possible match, kept for manual review.
 type Candidate struct {
-	Source      string
-	Tmdb_id     int
-	Imdb_id     string
-	Title       string
-	Year        int
-	Score       float64
-	Votes       int
-	Overview    string
-	Poster_path string
-	Genres      []string
+	Source        string
+	Tmdb_id       int
+	Imdb_id       string
+	Title         string
+	Matched_title string // spelling that actually matched: the AKA or the primary/original title
+	Year          int
+	Score         float64
+	Votes         int
+	Overview      string
+	Poster_path   string
+	Genres        []string
 }
 
 // Result is the outcome of matching a single file.
@@ -643,13 +644,14 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 		m.logger.Debug("match: imdb datasets candidate",
 			"imdb_id", c.Imdb_id, "title", reference, "year", c.Year, "score", score)
 		candidate := Candidate{
-			Source:  "imdb-datasets",
-			Imdb_id: c.Imdb_id,
-			Title:   c.Title,
-			Year:    c.Year,
-			Score:   score,
-			Votes:   c.Votes,
-			Genres:  c.Genres,
+			Source:        "imdb-datasets",
+			Imdb_id:       c.Imdb_id,
+			Title:         c.Title,
+			Matched_title: reference,
+			Year:          c.Year,
+			Score:         score,
+			Votes:         c.Votes,
+			Genres:        c.Genres,
 		}
 		scored = append(scored, candidate)
 		// Approximate candidates stay in the manual picker, but need a higher
@@ -687,13 +689,22 @@ func (m *Matcher) match_offline(ctx context.Context, input Input, hint Filename_
 			"best_score", best.Score, "tie_score", confident[1].Score)
 		return
 	}
-	m.logger.Debug("match: offline accepted", "title", best.Title, "year", best.Year,
+	// A file matched through a localized AKA is named after that AKA; a file
+	// matched through the primary or original title keeps that spelling.
+	result_title := best.Matched_title
+	if result_title == "" {
+		result_title = best.Title
+	}
+	m.logger.Debug("match: offline accepted", "title", result_title, "year", best.Year,
 		"score", best.Score, "imdb_id", best.Imdb_id)
 	result.Matched = true
 	result.Confidence = best.Score
 	result.Source = "imdb-datasets"
 	result.Imdb_id = best.Imdb_id
-	result.Title = best.Title
+	result.Title = result_title
+	if best.Title != "" && best.Title != result_title {
+		result.Original_title = best.Title
+	}
 	result.Year = best.Year
 	result.Genres = best.Genres
 }

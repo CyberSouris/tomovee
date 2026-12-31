@@ -157,6 +157,20 @@ func parse_episode_base(base string) (*Episode_hint, bool) {
 	// match offsets stay valid for slicing the show name later.
 	base = strings.ReplaceAll(base, "_", " ")
 
+	if hint, ok := parse_explicit_episode(base); ok {
+		return hint, true
+	}
+	if hint, ok := parse_anime_absolute_episode(base); ok {
+		return hint, true
+	}
+	return nil, false
+}
+
+// parse_explicit_episode matches the unambiguous season/episode markers
+// ("S01E02", "1x02", "season 1 episode 2", "#01_02") wherever they appear in
+// base. Folder detection uses it on its own: those markers name an episode
+// folder even with a title after them, unlike the anime absolute spellings.
+func parse_explicit_episode(base string) (*Episode_hint, bool) {
 	var match []int
 	var season, episode int
 	for _, re := range episode_patterns {
@@ -169,23 +183,19 @@ func parse_episode_base(base string) (*Episode_hint, bool) {
 		episode, _ = strconv.Atoi(base[m[4]:m[5]])
 		break
 	}
-	if match != nil {
-		hint := &Episode_hint{Season: season, Episode: episode, Is_special: season == 0}
-		show := strings.TrimSpace(base[0:match[0]])
-		show = strings.Trim(show, " _.-[]{}()")
-		show = clean_separators(show)
-		hint.Show_name = show
-
-		if special_word_re.MatchString(base) && season != 0 {
-			hint.Is_special = true
-		}
-		return hint, true
+	if match == nil {
+		return nil, false
 	}
+	hint := &Episode_hint{Season: season, Episode: episode, Is_special: season == 0}
+	show := strings.TrimSpace(base[0:match[0]])
+	show = strings.Trim(show, " _.-[]{}()")
+	show = clean_separators(show)
+	hint.Show_name = show
 
-	if hint, ok := parse_anime_absolute_episode(base); ok {
-		return hint, true
+	if special_word_re.MatchString(base) && season != 0 {
+		hint.Is_special = true
 	}
-	return nil, false
+	return hint, true
 }
 
 func parse_anime_absolute_episode(base string) (*Episode_hint, bool) {
@@ -215,9 +225,16 @@ func absolute_episode_hint(base string, start, num int) *Episode_hint {
 // the offset where the show name ends (the start of the number) and the
 // episode number.
 func absolute_episode_span(base string) (start, num int, ok bool) {
+	start, _, num, ok = absolute_episode_match(base)
+	return start, num, ok
+}
+
+// absolute_episode_match is absolute_episode_span plus the end offset of the
+// whole match, so folder detection can require the number to end the name.
+func absolute_episode_match(base string) (start, end, num int, ok bool) {
 	m := anime_absolute_re.FindStringSubmatchIndex(base)
 	if m == nil {
-		return 0, 0, false
+		return 0, 0, 0, false
 	}
 	// First capturing group is for OP/EP prefix, second is for bare - number
 	for i := 2; i < len(m) && i+1 < len(m); i += 2 {
@@ -225,10 +242,10 @@ func absolute_episode_span(base string) (start, num int, ok bool) {
 			continue
 		}
 		if n, err := strconv.Atoi(base[m[i]:m[i+1]]); err == nil && n > 0 {
-			return m[0], n, true
+			return m[0], m[1], n, true
 		}
 	}
-	return 0, 0, false
+	return 0, 0, 0, false
 }
 
 // standalone_episode_number finds the first standalone 1-3 digit number in
@@ -462,18 +479,47 @@ func is_series_container(name string) bool {
 }
 
 // parse_episode_folder returns the episode a directory name declares, either by
-// an explicit season/episode marker ("Show 1x02 - Pilot") or by the bare number
-// some collections give each episode's own folder ("47 Závan minulosti"). A
-// folder carrying a release year is a movie folder, so the bare number is only
-// trusted when no year tag is present.
+// an explicit season/episode marker ("Show 1x02 - Pilot"), by an anime absolute
+// number ending the name ("Show - 465"), or by the bare number some collections
+// give each episode's own folder ("47 Závan minulosti"). A folder carrying a
+// release year is a movie folder, so the bare number is only trusted when no
+// year tag is present.
 func parse_episode_folder(name string) (*Episode_hint, bool) {
-	if hint, ok := parse_episode_base(name); ok {
+	flattened := strings.ReplaceAll(name, "_", " ")
+	if hint, ok := parse_explicit_episode(flattened); ok {
 		return hint, true
+	}
+	// The anime absolute spellings name an episode folder only when the number
+	// ends the folder name: a show folder carrying a season range ("Show 1 -
+	// 3. series (CZ)") contains the same dash-number shape mid-name and must
+	// stay the series root instead of being peeled past.
+	if start, end, num, ok := absolute_episode_match(flattened); ok && folder_tail_is_tags(flattened[end:]) {
+		return absolute_episode_hint(flattened, start, num), true
 	}
 	if folder_year_tag_re.MatchString(name) {
 		return nil, false
 	}
 	return parse_numbered_episode_folder(name)
+}
+
+// folder_tail_is_tags reports whether everything after an anime episode match
+// in a folder name is just separators and bracketed tags ("Show - 465 (CZ)"),
+// as opposed to more of the name ("Show 1 - 3. series (CZ)").
+func folder_tail_is_tags(tail string) bool {
+	for {
+		tail = strings.Trim(tail, " \t._-")
+		if tail == "" {
+			return true
+		}
+		if tail[0] != '(' && tail[0] != '[' {
+			return false
+		}
+		close := strings.IndexAny(tail, ")]")
+		if close < 0 {
+			return false
+		}
+		tail = tail[close+1:]
+	}
 }
 
 // episode_hint_of_folder returns the episode a file's containing folder names,

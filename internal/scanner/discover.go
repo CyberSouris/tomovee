@@ -173,6 +173,7 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 			if w.files[idx].Episode != nil {
 				continue
 			}
+			titled := false
 			if !ok {
 				// Bare numeric names like "01.avi" carry no show-name prefix, so
 				// the normal standalone-number rule skips them. Keep them as
@@ -184,21 +185,23 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 					// number followed by the episode title, common in numbered
 					// collections. The empty prefix makes it a bare-prefix candidate,
 					// so it needs a named folder and a real numbered sequence.
-					n, titled := leading_titled_episode_number(base)
-					if !titled {
+					n, is_titled := leading_titled_episode_number(base)
+					if !is_titled {
 						continue
 					}
-					start, num = 0, n
+					start, num, titled = 0, n, true
 				} else {
 					start, num = 0, n
 				}
+			} else {
+				titled = episode_title_after_number(base, start)
 			}
 			prefix := base[:start]
 			if _, seen := groups[prefix]; !seen {
 				prefixes = append(prefixes, prefix)
 			}
 			groups[prefix] = append(groups[prefix], absolute_candidate{
-				idx: idx, base: base, start: start, num: num,
+				idx: idx, base: base, start: start, num: num, titled: titled,
 			})
 		}
 		for _, prefix := range prefixes {
@@ -215,8 +218,11 @@ func (w *discovery_walk) expand_absolute_numbered_episodes() {
 				continue
 			}
 			// A collection can legitimately have gaps (missing episodes), so
-			// a mostly-consecutive run is accepted too.
-			if !consecutive_numbers(nums) && !numbered_sequence(nums, bare) {
+			// a mostly-consecutive run is accepted too. A sparse set whose
+			// files all carry an episode title after the number is accepted
+			// the same way: the titles prove one show even when most
+			// episodes are missing from disk.
+			if !consecutive_numbers(nums) && !numbered_sequence(nums, bare) && !titled_numbered_sequence(cs) {
 				continue
 			}
 			for _, c := range cs {
@@ -287,6 +293,100 @@ func numbered_sequence(nums []int, bare bool) bool {
 		return adjacent >= 3 && gaps <= (len(distinct)-1)/2
 	}
 	return adjacent >= 2 && gaps*4 <= len(distinct)
+}
+
+// titled_numbered_sequence reports whether cs form a sparse but titled
+// episode run: every file carries an episode title after its number, there
+// are at least three distinct numbers, and at least one adjacent pair ties
+// them together. A partial collection holding only some episodes ("Show 01
+// Alpha Tale", "Show 06 Beta Tale", "Show 09 Gamma Tale", "Show 10 Delta
+// Tale") passes, while two titled movies or an untitled sparse set of sequel
+// parts do not.
+func titled_numbered_sequence(cs []absolute_candidate) bool {
+	nums := make([]int, len(cs))
+	for i, c := range cs {
+		if !c.titled {
+			return false
+		}
+		nums[i] = c.num
+	}
+	sort.Ints(nums)
+	distinct := distinct_sorted(nums)
+	if len(distinct) < 3 {
+		return false
+	}
+	for i := 1; i < len(distinct); i++ {
+		if distinct[i] == distinct[i-1]+1 {
+			return true
+		}
+	}
+	return false
+}
+
+// episode_title_after_number reports whether the text after the episode
+// number at start is an episode title ("Show 01 Alpha Tale", "Show (48)
+// Episode Title") rather than nothing or a release tag ("Show 01 [1080p
+// x265]", "Show 01 1080p").
+func episode_title_after_number(base string, start int) bool {
+	i := start
+	for i < len(base) && is_ascii_digit(base[i]) {
+		i++
+	}
+	for i < len(base) {
+		c := base[i]
+		if c == '[' || c == '(' {
+			return false // a bracketed group after the number is a release tag
+		}
+		if is_ascii_alnum(c) || c >= 0x80 {
+			break
+		}
+		i++
+	}
+	token := ""
+	for _, r := range base[i:] {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			break
+		}
+		token += string(r)
+	}
+	if token == "" || is_release_tag_token(token) {
+		return false
+	}
+	for _, r := range token {
+		if unicode.IsLetter(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// release_tag_tokens are scene/quality tokens that can follow an episode
+// number without naming an episode.
+var release_tag_tokens = map[string]bool{
+	"x264": true, "x265": true, "h264": true, "h265": true, "hevc": true,
+	"avc": true, "webrip": true, "bluray": true, "bdrip": true, "hdtv": true,
+	"dvdrip": true, "aac": true, "ac3": true, "dts": true, "mp3": true,
+	"remux": true, "dubbed": true, "subbed": true,
+}
+
+func is_release_tag_token(token string) bool {
+	lower := strings.ToLower(token)
+	if release_tag_tokens[lower] {
+		return true
+	}
+	if !strings.HasSuffix(lower, "p") {
+		return false
+	}
+	digits := strings.TrimSuffix(lower, "p")
+	if len(digits) < 3 {
+		return false
+	}
+	for _, r := range digits {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 func distinct_sorted(nums []int) []int {
@@ -373,10 +473,11 @@ func bare_episode_number(base string) (int, bool) {
 // absolute_candidate is one file of a directory whose name carries a
 // standalone episode number after a show-name prefix.
 type absolute_candidate struct {
-	idx   int
-	base  string
-	start int
-	num   int
+	idx    int
+	base   string
+	start  int
+	num    int
+	titled bool // an episode title follows the number ("Show 01 Alpha Tale")
 }
 
 func is_excluded(path string, patterns []string) bool {

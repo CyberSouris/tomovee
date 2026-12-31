@@ -434,3 +434,79 @@ func Test_discover_leading_numbered_titled_files_need_context_and_sequence(t *te
 		assert_movie_file(t, files, name)
 	}
 }
+
+// A show collection holding only some of its episodes (01, 06, 09, 10) is
+// sparse, so the consecutive-run tests reject it; the episode title following
+// the number is what marks these files as episodes of one show.
+func Test_discover_promotes_sparse_titled_numbered_files(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Synthetic Meadow Show")
+	names := []string{
+		"Synthetic Meadow Show 01 Alpha Tale.mkv",
+		"Synthetic Meadow Show 06 Beta Tale.mkv",
+		"Synthetic Meadow Show 09 Gamma Tale.mkv",
+		"Synthetic Meadow Show 10 Delta Tale.mkv",
+	}
+	for _, name := range names {
+		write_file(t, filepath.Join(show, name), 2048)
+	}
+	parts := filepath.Join(root, "Synthetic Parts")
+	for _, name := range []string{
+		"Part 01 [1080p].mkv",
+		"Part 06 [1080p].mkv",
+		"Part 09 [1080p].mkv",
+		"Part 10 [1080p].mkv",
+	} {
+		write_file(t, filepath.Join(parts, name), 2048)
+	}
+	write_file(t, filepath.Join(show, "Synthetic Meadow Show 20 Epsilon Tale.mkv"), 2048)
+
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for i, episode := range []int{1, 6, 9, 10} {
+		name := names[i]
+		assert_series_episode(t, files, name, 1, episode)
+		if got := find_file_by_name(files, name).Series_root; got != show {
+			t.Errorf("Series_root = %q, want %q", got, show)
+		}
+	}
+	assert_series_episode(t, files, "Synthetic Meadow Show 20 Epsilon Tale.mkv", 1, 20)
+	for _, name := range []string{
+		"Part 01 [1080p].mkv",
+		"Part 06 [1080p].mkv",
+		"Part 09 [1080p].mkv",
+		"Part 10 [1080p].mkv",
+	} {
+		assert_movie_file(t, files, name)
+	}
+}
+
+// A show folder named with a season range ("1 - 3. series (XX)[TVRip]") over
+// per-season folders must stay the series root: the "- 3." in the show name
+// is not an episode folder, only the numbered season folder below it is.
+func Test_discover_series_root_stops_at_season_range_show_folder(t *testing.T) {
+	root := t.TempDir()
+	show := filepath.Join(root, "Synthetic Range Show 1 - 3. series (XX)[TVRip]")
+	season := filepath.Join(show, "1.series (2001 - 2002) 3 episodes")
+	names := []string{
+		"1x01.First Tale.avi",
+		"1x02.Second Tale.avi",
+		"1x03.Third Tale.avi",
+	}
+	for _, name := range names {
+		write_file(t, filepath.Join(season, name), 2048)
+	}
+
+	files, err := Discover(context.Background(), Discover_options{Root: root})
+	if err != nil {
+		t.Fatalf("discover: %v", err)
+	}
+	for i, name := range names {
+		assert_series_episode(t, files, name, 1, i+1)
+		if got := find_file_by_name(files, name).Series_root; got != show {
+			t.Errorf("Series_root = %q, want %q", got, show)
+		}
+	}
+}

@@ -128,6 +128,7 @@
       imdb_id: item.imdb_id || '',
       media_type: item.media_type || media_type,
       title: item.title || '',
+      matched_title: item.matched_title || '',
       year: item.year || 0,
       is_id: !!item.is_id,
     });

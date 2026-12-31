@@ -348,6 +348,7 @@ func Candidates_to_db(media_type string, candidates []matcher.Candidate) []datab
 		rows = append(rows, database.Candidate{
 			Tmdb_id: c.Tmdb_id, Imdb_id: c.Imdb_id, Title: c.Title, Year: c.Year,
 			Media_type: media_type, Score: c.Score, Overview: c.Overview, Poster_path: c.Poster_path,
+			Matched_title: c.Matched_title,
 		})
 	}
 	return rows

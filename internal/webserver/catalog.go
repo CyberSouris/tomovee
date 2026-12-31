@@ -30,14 +30,15 @@ type catalog_item struct {
 }
 
 type candidate_item struct {
-	Tmdb_id     int     `json:"tmdb_id"`
-	Imdb_id     string  `json:"imdb_id"`
-	Title       string  `json:"title"`
-	Year        int     `json:"year"`
-	Media_type  string  `json:"media_type"`
-	Score       float64 `json:"score"`
-	Overview    string  `json:"overview"`
-	Poster_path string  `json:"poster_path"`
+	Tmdb_id       int     `json:"tmdb_id"`
+	Imdb_id       string  `json:"imdb_id"`
+	Title         string  `json:"title"`
+	Matched_title string  `json:"matched_title,omitempty"`
+	Year          int     `json:"year"`
+	Media_type    string  `json:"media_type"`
+	Score         float64 `json:"score"`
+	Overview      string  `json:"overview"`
+	Poster_path   string  `json:"poster_path"`
 }
 
 // candidate_items converts matcher candidates (no media type of their own)
@@ -46,14 +47,15 @@ func candidate_items(candidates []matcher.Candidate, media_type string) []candid
 	views := make([]candidate_item, 0, len(candidates))
 	for _, c := range candidates {
 		views = append(views, candidate_item{
-			Tmdb_id:     c.Tmdb_id,
-			Imdb_id:     c.Imdb_id,
-			Title:       c.Title,
-			Year:        c.Year,
-			Media_type:  media_type,
-			Score:       c.Score,
-			Overview:    c.Overview,
-			Poster_path: c.Poster_path,
+			Tmdb_id:       c.Tmdb_id,
+			Imdb_id:       c.Imdb_id,
+			Title:         c.Title,
+			Matched_title: c.Matched_title,
+			Year:          c.Year,
+			Media_type:    media_type,
+			Score:         c.Score,
+			Overview:      c.Overview,
+			Poster_path:   c.Poster_path,
 		})
 	}
 	return views
@@ -64,14 +66,15 @@ func db_candidate_items(candidates []database.Candidate) []candidate_item {
 	views := make([]candidate_item, 0, len(candidates))
 	for _, c := range candidates {
 		views = append(views, candidate_item{
-			Tmdb_id:     c.Tmdb_id,
-			Imdb_id:     c.Imdb_id,
-			Title:       c.Title,
-			Year:        c.Year,
-			Media_type:  c.Media_type,
-			Score:       c.Score,
-			Overview:    c.Overview,
-			Poster_path: c.Poster_path,
+			Tmdb_id:       c.Tmdb_id,
+			Imdb_id:       c.Imdb_id,
+			Title:         c.Title,
+			Matched_title: c.Matched_title,
+			Year:          c.Year,
+			Media_type:    c.Media_type,
+			Score:         c.Score,
+			Overview:      c.Overview,
+			Poster_path:   c.Poster_path,
 		})
 	}
 	return views

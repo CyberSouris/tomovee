@@ -16,6 +16,10 @@ type match_request struct {
 	Tmdb_id    int    `json:"tmdb_id"`
 	Imdb_id    string `json:"imdb_id"`
 	Media_type string `json:"media_type"`
+	// Matched_title is the spelling that actually matched the user's search:
+	// for a candidate found through an aka it is the aka's original spelling
+	// (diacritics included), and the entry is named after it.
+	Matched_title string `json:"matched_title,omitempty"`
 }
 
 // reclassify_request carries the media type a user wants a catalog entry forced
@@ -74,10 +78,36 @@ func (s *Server) handle_manual_match(w http.ResponseWriter, r *http.Request) {
 }
 
 // resolve_manual_candidate turns the identifier a user picked into a matcher
-// result: TMDB when a key is configured, the persisted offline shortlist as
-// fallback. It writes the failure response itself and returns ok=false when
-// the identifier cannot be resolved.
+// result and, when the pick matched through an aka, names the result after
+// that aka's original spelling instead of the resolved primary title.
 func (s *Server) resolve_manual_candidate(ctx context.Context, w http.ResponseWriter, entry_id int64, media_type scanner.Media_type, request match_request) (*matcher.Result, bool) {
+	result, ok := s.resolve_manual_pick(ctx, w, entry_id, media_type, request)
+	if !ok {
+		return nil, false
+	}
+	apply_matched_title(result, request.Matched_title)
+	return result, true
+}
+
+// apply_matched_title renames a resolved match after the title that actually
+// matched — an aka's original spelling, diacritics included — keeping the
+// resolved primary title as the original when it differs. An empty matched
+// title (a TMDB pick, or a pick by bare id) leaves the result untouched.
+func apply_matched_title(result *matcher.Result, matched_title string) {
+	if matched_title == "" || result.Title == matched_title {
+		return
+	}
+	if result.Original_title == "" {
+		result.Original_title = result.Title
+	}
+	result.Title = matched_title
+}
+
+// resolve_manual_pick resolves the picked identifier: TMDB when a key is
+// configured, the persisted offline shortlist as fallback. It writes the
+// failure response itself and returns ok=false when the identifier cannot be
+// resolved.
+func (s *Server) resolve_manual_pick(ctx context.Context, w http.ResponseWriter, entry_id int64, media_type scanner.Media_type, request match_request) (*matcher.Result, bool) {
 	switch {
 	case request.Tmdb_id > 0:
 		if s.metadata != nil {
@@ -178,6 +208,10 @@ func (s *Server) offline_from_candidate(ctx context.Context, entry_id int64, tmd
 			continue
 		}
 		if result, ok := s.matcher.Resolve_by_imdb_offline(ctx, c.Imdb_id); ok {
+			// A stored aka candidate names the entry after the aka that
+			// matched, in its original spelling, not the primary title the
+			// offline lookup resolves to.
+			apply_matched_title(result, c.Matched_title)
 			return result
 		}
 	}

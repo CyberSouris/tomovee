@@ -33,7 +33,7 @@ SPA handler serves the embedded web UI for everything else.
 |Entries awaiting manual review. Same shape as `GET /catalog`.
 |`POST`
 |`/catalog/{id}/match`
-|Manually associate an entry with a title. Body: `{"tmdb_id":603}` or `{"imdb_id":"tt0133093"}`. Returns a `candidates` list when the match is ambiguous.
+|Manually associate an entry with a title. Body: `{"tmdb_id":603}` or `{"imdb_id":"tt0133093"}`; an optional `matched_title` (the original spelling of the aka that matched, diacritics included) names the entry after that aka. Returns a `candidates` list when the match is ambiguous.
 |`POST`
 |`/catalog/{id}/rematch`
 |Re-run the automatic matching pipeline for one entry.

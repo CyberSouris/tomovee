@@ -61,6 +61,7 @@
       : candidate.imdb_id
         ? { imdb_id: candidate.imdb_id, media_type: candidate.media_type }
         : null;
+    if (body && candidate.matched_title) body.matched_title = candidate.matched_title;
     if (body) submit_match(entry, body);
   }
 
@@ -70,6 +71,7 @@
       : candidate.imdb_id
         ? { imdb_id: candidate.imdb_id, media_type: candidate.media_type }
         : null;
+    if (body && candidate.matched_title) body.matched_title = candidate.matched_title;
     if (body) submit_match(entry, body);
   }
 
@@ -119,7 +121,7 @@
                   {#each entry.candidates as candidate}
                     <li>
                       <button onclick={() => pick(entry, candidate)} disabled={busy === entry.id}>
-                        {candidate.title}{candidate.year ? ` (${candidate.year})` : ''}
+                        {candidate.title}{candidate.year ? ` (${candidate.year})` : ''}{#if candidate.matched_title && candidate.matched_title !== candidate.title} · aka {candidate.matched_title}{/if}
                       </button>
                     </li>
                   {/each}

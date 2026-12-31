@@ -14,11 +14,14 @@ type Candidate struct {
 	Tmdb_id          int
 	Imdb_id          string
 	Title            string
-	Year             int
-	Media_type       string
-	Score            float64
-	Overview         string
-	Poster_path      string
+	// Matched_title is the spelling that actually matched (the aka's original
+	// spelling, diacritics included); empty for TMDB candidates.
+	Matched_title string
+	Year          int
+	Media_type    string
+	Score         float64
+	Overview      string
+	Poster_path   string
 }
 
 // Replace_candidates overwrites an entry's shortlist atomically, so a rematch
@@ -32,11 +35,11 @@ func (s *Store) Replace_candidates(ctx context.Context, entry_id int64, candidat
 			c.Catalog_entry_id = entry_id
 			if _, err := tx.ExecContext(ctx, `
 				INSERT INTO candidate
-					(catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path)
-				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+					(catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path, matched_title)
+				VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				c.Catalog_entry_id, c.Tmdb_id, c.Imdb_id,
 				c.Title, c.Year, c.Media_type, c.Score,
-				c.Overview, c.Poster_path); err != nil {
+				c.Overview, c.Poster_path, c.Matched_title); err != nil {
 				return fmt.Errorf("insert candidate: %w", err)
 			}
 		}
@@ -47,7 +50,7 @@ func (s *Store) Replace_candidates(ctx context.Context, entry_id int64, candidat
 // List_candidates returns the persisted shortlist for one entry, best first.
 func (s *Store) List_candidates(ctx context.Context, entry_id int64) ([]Candidate, error) {
 	rows, err := s.db.query(ctx, `
-		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path
+		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path, matched_title
 		FROM candidate WHERE catalog_entry_id = ? ORDER BY score DESC, id`, entry_id)
 	if err != nil {
 		return nil, err
@@ -82,7 +85,7 @@ func (s *Store) List_candidates_for_entries(ctx context.Context, entry_ids []int
 		placeholders = append(placeholders, "?")
 	}
 	rows, err := s.db.query(ctx, `
-		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path
+		SELECT catalog_entry_id, tmdb_id, imdb_id, title, year, media_type, score, overview, poster_path, matched_title
 		FROM candidate WHERE catalog_entry_id IN (`+strings.Join(placeholders, ",")+`)
 		ORDER BY score DESC, id`, ids...)
 	if err != nil {
@@ -103,9 +106,9 @@ func (s *Store) List_candidates_for_entries(ctx context.Context, entry_ids []int
 func scan_candidate(row interface{ Scan(...any) error }) (Candidate, error) {
 	var c Candidate
 	var tmdb_id, year sql.NullInt64
-	var imdb_id, title, media_type, overview, poster_path sql.NullString
+	var imdb_id, title, media_type, overview, poster_path, matched_title sql.NullString
 	var score sql.NullFloat64
-	if err := row.Scan(&c.Catalog_entry_id, &tmdb_id, &imdb_id, &title, &year, &media_type, &score, &overview, &poster_path); err != nil {
+	if err := row.Scan(&c.Catalog_entry_id, &tmdb_id, &imdb_id, &title, &year, &media_type, &score, &overview, &poster_path, &matched_title); err != nil {
 		return Candidate{}, err
 	}
 	c.Tmdb_id = int(tmdb_id.Int64)
@@ -116,5 +119,6 @@ func scan_candidate(row interface{ Scan(...any) error }) (Candidate, error) {
 	c.Score = score.Float64
 	c.Overview = overview.String
 	c.Poster_path = poster_path.String
+	c.Matched_title = matched_title.String
 	return c, nil
 }
